@@ -59,6 +59,13 @@ namespace Robust.Server.Physics
 
         private HashSet<EntityUid> _entSet = new();
 
+        /// <summary>
+        /// Lupine: copies of a tile's anchored entities, so the unanchor and anchor events ReAnchor raises can't
+        /// change the list being walked. One for splits and one for merges, as a handler may merge during a split.
+        /// </summary>
+        private readonly List<EntityUid> _splitReAnchor = new();
+        private readonly List<EntityUid> _mergeReAnchor = new();
+
         public override void Initialize()
         {
             base.Initialize();
@@ -369,10 +376,21 @@ namespace Robust.Server.Physics
                             var snapgrid = node.Group.Chunk.GetSnapGrid((ushort) tile.X, (ushort) tile.Y);
                             if (snapgrid == null || snapgrid.Count == 0) continue;
 
-                            for (var j = snapgrid.Count - 1; j >= 0; j--)
+                            // Lupine: ReAnchor raises unanchor and anchor events, and a handler can take other
+                            // entities off this tile, so walk a copy. One a handler moved is left to the lookup pass.
+                            _splitReAnchor.Clear();
+                            _splitReAnchor.AddRange(snapgrid);
+
+                            for (var j = _splitReAnchor.Count - 1; j >= 0; j--)
                             {
-                                var ent = snapgrid[j];
-                                var xform = _xformQuery.GetComponent(ent);
+                                var ent = _splitReAnchor[j];
+                                if (!_xformQuery.TryGetComponent(ent, out var xform)
+                                    || !xform.Anchored
+                                    || xform.ParentUid != oldGridUid)
+                                {
+                                    continue;
+                                }
+
                                 _xformSystem.ReAnchor(ent, xform,
                                     oldGridComp, gridComp,
                                     tilePos, tilePos - tileOffset,
