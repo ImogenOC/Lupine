@@ -87,10 +87,21 @@ public sealed partial class GridFixtureSystem
             var offsetTile = Vector2.Transform(new Vector2(tileRef.GridIndices.X, tileRef.GridIndices.Y) + gridA.TileSizeHalfVector, matrix);
             var tileIndex = offsetTile.Floored();
 
-            for (var j = snapgrid.Count - 1; j >= 0; j--)
+            // Lupine: ReAnchor raises unanchor and anchor events, and a handler can take other entities off this
+            // tile, so walk a copy. One a handler moved is left to the loose-entity pass below.
+            _mergeReAnchor.Clear();
+            _mergeReAnchor.AddRange(snapgrid);
+
+            for (var j = _mergeReAnchor.Count - 1; j >= 0; j--)
             {
-                var ent = snapgrid[j];
-                var xform = _xformQuery.GetComponent(ent);
+                var ent = _mergeReAnchor[j];
+                if (!_xformQuery.TryGetComponent(ent, out var xform)
+                    || !xform.Anchored
+                    || xform.ParentUid != gridBUid)
+                {
+                    continue;
+                }
+
                 _xformSystem.ReAnchor(ent, xform,
                     gridB, gridA,
                     tileRef.GridIndices, tileIndex,
