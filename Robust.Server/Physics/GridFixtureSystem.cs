@@ -66,6 +66,46 @@ namespace Robust.Server.Physics
         private readonly List<EntityUid> _splitReAnchor = new();
         private readonly List<EntityUid> _mergeReAnchor = new();
 
+        /// <summary>
+        /// Lupine: the entity a split or merge is moving right now. Upstream adds
+        /// <c>AnchorStateChangedEvent.Reanchoring</c> after v297; until the stock client has it, server content asks
+        /// <see cref="IsReanchoring"/> instead.
+        /// </summary>
+        private EntityUid? _reanchoring;
+
+        /// <summary>
+        /// Lupine: true while a grid split or merge moves this entity to the other grid, so the unanchor and anchor
+        /// events it raises meanwhile are not a real change of state. Server-only: shared content must not call it.
+        /// </summary>
+        public bool IsReanchoring(EntityUid uid) => _reanchoring == uid;
+
+        /// <summary>Lupine: <see cref="SharedTransformSystem.ReAnchor"/> with <see cref="IsReanchoring"/> set.</summary>
+        private void ReAnchorTracked(
+            EntityUid uid,
+            TransformComponent xform,
+            MapGridComponent oldGrid,
+            MapGridComponent newGrid,
+            Vector2i oldTilePos,
+            Vector2i tilePos,
+            EntityUid oldGridUid,
+            EntityUid newGridUid,
+            TransformComponent oldGridXform,
+            TransformComponent newGridXform,
+            Angle rotation)
+        {
+            var previous = _reanchoring;
+            _reanchoring = uid;
+            try
+            {
+                _xformSystem.ReAnchor(uid, xform, oldGrid, newGrid, oldTilePos, tilePos, oldGridUid, newGridUid,
+                    oldGridXform, newGridXform, rotation);
+            }
+            finally
+            {
+                _reanchoring = previous;
+            }
+        }
+
         public override void Initialize()
         {
             base.Initialize();
@@ -391,7 +431,7 @@ namespace Robust.Server.Physics
                                     continue;
                                 }
 
-                                _xformSystem.ReAnchor(ent, xform,
+                                ReAnchorTracked(ent, xform,
                                     oldGridComp, gridComp,
                                     tilePos, tilePos - tileOffset,
                                     oldGridUid, newGridUid,
