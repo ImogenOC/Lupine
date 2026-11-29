@@ -26,37 +26,46 @@ internal sealed partial class PvsSystem
         if (!PlayerData.TryGetValue(session, out var sessionData))
             return;
 
-        lock (PendingAcks)
-        {
-            if (ackedTick <= sessionData.LastReceivedAck)
-                return;
+        // Lupine: no lock. The send job no longer writes LastReceivedAck; it leaves a reliable send in ReliableAck,
+        // which ProcessQueuedAcks merges in once that job is done.
+        if (ackedTick <= sessionData.LastReceivedAck)
+            return;
 
-            sessionData.LastReceivedAck = ackedTick;
-            PendingAcks.Add(session);
-        }
+        sessionData.LastReceivedAck = ackedTick;
+        sessionData.AckPending = true;
     }
 
     /// <summary>
     ///     Processes queued client acks in parallel
     /// </summary>
-    /// <param name="histogram"></param>
     private WaitHandle? ProcessQueuedAcks()
     {
-        // ProcessDisconnections has already waited for the send job and this runs on the game thread too sooo.
-        // ReSharper disable InconsistentlySynchronizedField
-        if (PendingAcks.Count == 0)
-            return null;
-
+        // ProcessDisconnections has already waited for the send job, and this runs on the game thread too.
         _toAck.Clear();
 
-        foreach (var session in PendingAcks)
+        foreach (var session in PlayerData.Values)
         {
-            if (session.Status != SessionStatus.Disconnected)
-                _toAck.Add(GetOrNewPvsSession(session));
+            // Lupine: a reliable send counts as an ack of its tick. Taking the later of the two is what the old lock
+            // gave: a send sets the newest tick, and a client ack older than it was dropped.
+            if (session.ReliableAck != GameTick.Zero)
+            {
+                if (session.ReliableAck > session.LastReceivedAck)
+                    session.LastReceivedAck = session.ReliableAck;
+
+                session.ReliableAck = GameTick.Zero;
+                session.AckPending = true;
+            }
+
+            if (!session.AckPending)
+                continue;
+
+            session.AckPending = false;
+            if (session.Session.Status != SessionStatus.Disconnected)
+                _toAck.Add(session);
         }
 
-        PendingAcks.Clear();
-        // ReSharper restore InconsistentlySynchronizedField
+        if (_toAck.Count == 0)
+            return null;
 
         if (!_async)
         {
