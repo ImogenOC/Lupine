@@ -35,7 +35,9 @@ public abstract partial class SharedTransformSystem
         var localRotation = xform.LocalRotation + rotation;
         var coordinates = new EntityCoordinates(newGridUid, tilePos + newGrid.TileSizeHalfVector);
 
-        Unanchor(uid, xform);
+        // Lupine: the body is static again a moment later, so don't flip it to dynamic and back (a wake and a
+        // contact refilter for every anchored entity on a split). AnchorEntityResolved does the same.
+        Unanchor(uid, xform, setPhysics: false);
         SetCoordinates((uid, xform, meta), coordinates, localRotation);
         AnchorEntityResolved((uid, xform, meta), (newGridUid, newGrid), tilePos);
 
