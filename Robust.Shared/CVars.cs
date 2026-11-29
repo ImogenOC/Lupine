@@ -1623,6 +1623,9 @@ namespace Robust.Shared
         /// <summary>
         /// Whether a batch of incoming encrypted packets is decrypted in parallel before being handled in order.
         /// Off until a test server has run it: integration tests use an in-memory network and never reach this path.
+        /// Leave it off on a server running the async PVS send (<see cref="NetPvsAsync"/>): that job is still draining
+        /// one pool item per player when the next tick reads packets, and Parallel.For waits for a helper queued
+        /// behind it. Measured: 4 to 9 ms of game-thread time per batch, against 0.1 to 0.8 ms decrypting serially.
         /// </summary>
         public static readonly CVarDef<bool> NetParallelDecrypt =
             CVarDef.Create("net.parallel_decrypt", false, CVar.ARCHIVE);
