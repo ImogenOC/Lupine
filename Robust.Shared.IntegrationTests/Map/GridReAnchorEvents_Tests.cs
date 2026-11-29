@@ -24,7 +24,11 @@ internal sealed partial class GridReAnchorEvents_Tests
     private static ISimulation GetSim()
     {
         var sim = RobustServerSimulation.NewSimulation()
-            .RegisterComponents(f => f.RegisterClass<DropPartnersComponent>())
+            .RegisterComponents(f =>
+            {
+                f.RegisterClass<DropPartnersComponent>();
+                f.RegisterClass<RecordReanchorComponent>();
+            })
             .RegisterEntitySystems(f => f.LoadExtraSystemType<DropPartnersSystem>())
             .InitializeInstance();
 
@@ -123,6 +127,50 @@ internal sealed partial class GridReAnchorEvents_Tests
         });
     }
 
+    [Test]
+    public void SplitMarksOnlyTheMovedEntityAsReanchoring()
+    {
+        var sim = GetSim();
+        var entMan = sim.Resolve<IEntityManager>();
+        var maps = entMan.System<SharedMapSystem>();
+        var xforms = entMan.System<SharedTransformSystem>();
+        var mapId = sim.CreateMap().MapId;
+        var grid = maps.CreateGridEntity(mapId);
+        for (var x = 0; x < 4; x++)
+        {
+            maps.SetTile(grid, new Vector2i(x, 0), new Tile(1));
+        }
+
+        var moved = entMan.SpawnAtPosition(null, new EntityCoordinates(grid, 0.5f, 0.5f));
+        var record = entMan.AddComponent<RecordReanchorComponent>(moved);
+        Assert.That(xforms.AnchorEntity(moved), Is.True);
+        var stays = entMan.SpawnAtPosition(null, new EntityCoordinates(grid, 3.5f, 0.5f));
+        var staysRecord = entMan.AddComponent<RecordReanchorComponent>(stays);
+        Assert.That(xforms.AnchorEntity(stays), Is.True);
+        record.Events.Clear();
+        staysRecord.Events.Clear();
+
+        maps.SetTile(grid, new Vector2i(1, 0), Tile.Empty);
+
+        var fixtures = entMan.System<GridFixtureSystem>();
+        Assert.Multiple(() =>
+        {
+            Assert.That(record.Events, Is.EqualTo(new[] { (false, true), (true, true) }),
+                "Both legs of the move should report the entity as re-anchoring.");
+            Assert.That(staysRecord.Events, Is.Empty);
+            Assert.That(fixtures.IsReanchoring(moved), Is.False, "The flag should clear once the move is done.");
+        });
+
+        xforms.Unanchor(moved);
+        Assert.That(record.Events[^1], Is.EqualTo((false, false)), "A real unanchor is not a re-anchor.");
+    }
+
+    [Reflect(false)]
+    private sealed partial class RecordReanchorComponent : Component
+    {
+        public readonly List<(bool Anchored, bool Reanchoring)> Events = new();
+    }
+
     [Reflect(false)]
     private sealed partial class DropPartnersComponent : Component
     {
@@ -136,6 +184,13 @@ internal sealed partial class GridReAnchorEvents_Tests
         public override void Initialize()
         {
             SubscribeLocalEvent<DropPartnersComponent, AnchorStateChangedEvent>(OnAnchorChanged);
+            SubscribeLocalEvent<RecordReanchorComponent, AnchorStateChangedEvent>(OnRecord);
+        }
+
+        private void OnRecord(Entity<RecordReanchorComponent> ent, ref AnchorStateChangedEvent args)
+        {
+            if (!args.Detaching)
+                ent.Comp.Events.Add((args.Anchored, EntityManager.System<GridFixtureSystem>().IsReanchoring(ent)));
         }
 
         private void OnAnchorChanged(Entity<DropPartnersComponent> ent, ref AnchorStateChangedEvent args)

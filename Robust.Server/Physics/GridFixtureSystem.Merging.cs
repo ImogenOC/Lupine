@@ -102,7 +102,7 @@ public sealed partial class GridFixtureSystem
                     continue;
                 }
 
-                _xformSystem.ReAnchor(ent, xform,
+                ReAnchorTracked(ent, xform,
                     gridB, gridA,
                     tileRef.GridIndices, tileIndex,
                     gridBUid, gridAUid,
