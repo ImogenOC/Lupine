@@ -27,6 +27,7 @@ namespace Robust.Shared.Physics.Systems
 
         private EntityQuery<BroadphaseComponent> _broadphaseQuery;
         private EntityQuery<FixturesComponent> _fixturesQuery;
+        private readonly List<EntityUid> _bodilessGrids = new();
         private EntityQuery<MapGridComponent> _gridQuery;
         private EntityQuery<PhysicsComponent> _physicsQuery;
         private EntityQuery<TransformComponent> _xformQuery;
@@ -142,6 +143,37 @@ namespace Robust.Shared.Physics.Systems
             }
         }
 
+        /// <summary>
+        /// Lupine: drops moved grids that can't collide (deleted, or a map's own grid moved by content, which has no
+        /// body). Left in, the lookups below throw every substep and physics stops for the whole server.
+        /// </summary>
+        private void PruneBodilessGrids(HashSet<EntityUid> movedGrids)
+        {
+            foreach (var uid in movedGrids)
+            {
+                if (_gridQuery.HasComp(uid)
+                    && _xformQuery.HasComp(uid)
+                    && _physicsQuery.HasComp(uid)
+                    && _fixturesQuery.HasComp(uid))
+                {
+                    continue;
+                }
+
+                _bodilessGrids.Add(uid);
+            }
+
+            if (_bodilessGrids.Count == 0)
+                return;
+
+            foreach (var uid in _bodilessGrids)
+            {
+                movedGrids.Remove(uid);
+                Log.Error($"Moved grid {ToPrettyString(uid)} has no physics body or fixtures; skipping its contacts.");
+            }
+
+            _bodilessGrids.Clear();
+        }
+
         private float GetBroadphaseExpand(PhysicsComponent body, float frameTime)
         {
             return body.LinearVelocity.Length() * 1.2f * frameTime;
@@ -190,6 +222,8 @@ namespace Robust.Shared.Physics.Systems
             var moveBuffer = _physicsSystem.MoveBuffer;
             var movedGrids = _physicsSystem.MovedGrids;
 
+            PruneBodilessGrids(movedGrids);
+
             // Find any entities being driven over that might need to be considered
             FindGridContacts(movedGrids);
 
@@ -223,6 +257,11 @@ namespace Robust.Shared.Physics.Systems
 
             foreach (var (proxyA, proxyB, flags) in _contactJob.Pairs)
             {
+                // Wolfgate: the parallel search can collect the same pair twice in one step; the first one made the
+                // contact, so the second would trip AddPair's already-in-contact assert.
+                if (proxyA.Fixture.Contacts.ContainsKey(proxyB.Fixture))
+                    continue;
+
                 var otherBody = proxyB.Body;
                 var contactFlags = ContactFlags.None;
 
@@ -414,7 +453,8 @@ namespace Robust.Shared.Physics.Systems
             // If it's the same broadphase as our body's one then don't need to translate the AABB.
             if (proxyBroad.Owner == broadphase)
             {
-                aabb = proxy.AABB;
+                // Wolfgate: pairs are found on the fat box, so a body is paired once per margin crossing, not per move.
+                aabb = proxy.FatAABB;
             }
             else
             {
@@ -535,7 +575,8 @@ namespace Robust.Shared.Physics.Systems
         {
             foreach (var contact in fixture.Contacts.Values)
             {
-                contact.Flags |= ContactFlags.Filter;
+                // Lupine: also wakes a parked contact so the next scan filters it.
+                _physicsSystem.FlagFilter(contact);
             }
 
             if (!Resolve(uid, ref xform))
@@ -634,7 +675,7 @@ namespace Robust.Shared.Physics.Systems
             {
                 var proxy = MoveBuffer[index];
                 var broadphaseUid = XformQuery.GetComponent(proxy.Entity).Broadphase?.Uid;
-                var worldAABB = TransformSys.GetWorldMatrix(broadphaseUid!.Value).TransformBox(proxy.AABB);
+                var worldAABB = TransformSys.GetWorldMatrix(broadphaseUid!.Value).TransformBox(proxy.FatAABB);
 
                 var mapUid = XformQuery.GetComponent(proxy.Entity).MapUid ?? EntityUid.Invalid;
 

@@ -5,6 +5,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.ObjectPool;
 using Robust.Shared.GameObjects;
+using Robust.Shared.Maths;
 using Robust.Shared.Physics.Components;
 using Robust.Shared.Physics.Dynamics;
 using Robust.Shared.Physics.Dynamics.Contacts;
@@ -126,17 +127,53 @@ public abstract partial class SharedPhysicsSystem
      */
     private const int MaxIslands = 256;
 
-    private readonly ObjectPool<List<Entity<PhysicsComponent, TransformComponent>>> _islandBodyPool =
-        new DefaultObjectPool<List<Entity<PhysicsComponent, TransformComponent>>>(new ListPolicy<Entity<PhysicsComponent, TransformComponent>>(), MaxIslands);
+    // Lupine: island lists keep their capacity across steps (see IslandListPool).
+    private readonly IslandListPool<Entity<PhysicsComponent, TransformComponent>> _islandBodyPool = new();
 
-    private readonly ObjectPool<List<Contact>> _islandContactPool =
-        new DefaultObjectPool<List<Contact>>(new ListPolicy<Contact>(), MaxIslands);
+    private readonly IslandListPool<Contact> _islandContactPool = new();
 
     /// <summary>
     /// Due to joint relays we need to track the dummy joint and the original joint.
     /// </summary>
-    private readonly ObjectPool<List<(Joint Original, Joint Joint)>> _islandJointPool =
-        new DefaultObjectPool<List<(Joint Original, Joint Joint)>>(new ListPolicy<(Joint Original, Joint Joint)>(), MaxIslands);
+    private readonly IslandListPool<(Joint Original, Joint Joint)> _islandJointPool = new();
+
+    private readonly IslandListPool<(Joint Joint, float Error)> _islandBrokenJointPool = new();
+
+    /// <summary>
+    /// Lupine: island lists made since startup, of every kind.
+    /// </summary>
+    internal int IslandListsCreated =>
+        _islandBodyPool.Created + _islandContactPool.Created + _islandJointPool.Created + _islandBrokenJointPool.Created;
+
+    /// <summary>
+    /// Lupine: a free list for island lists, uncapped and last-in first-out. The object pools handed lists out first
+    /// returned, first out, so the lone island (every contact-less awake body, returned last) got another island's
+    /// small list and regrew it each step; past 256 islands they dropped lists, so later islands started empty.
+    /// </summary>
+    private sealed class IslandListPool<T>
+    {
+        private readonly Stack<List<T>> _free = new();
+
+        /// <summary>
+        /// Lists made so far. Stops growing once a scene's islands each have theirs.
+        /// </summary>
+        public int Created { get; private set; }
+
+        public List<T> Get()
+        {
+            if (_free.TryPop(out var list))
+                return list;
+
+            Created++;
+            return new List<T>();
+        }
+
+        public void Return(List<T> list)
+        {
+            list.Clear();
+            _free.Push(list);
+        }
+    }
 
     internal record struct IslandData(
         int Index,
@@ -339,8 +376,7 @@ public abstract partial class SharedPhysicsSystem
             _islandBodyPool.Get(),
             _islandContactPool.Get(),
             _islandJointPool.Get(),
-            // TODO: pool these lists??
-            new List<(Joint Joint, float Error)>());
+            _islandBrokenJointPool.Get());
 
         // Build the relevant islands / graphs for all bodies.
         foreach (var ent in _awakeBodyList)
@@ -534,8 +570,7 @@ public abstract partial class SharedPhysicsSystem
             }
             else
             {
-                // TODO: pool the joint/error lists?
-                var data = new IslandData(islandIndex++, false, bodies, contacts, joints, new List<(Joint Joint, float Error)>())
+                var data = new IslandData(islandIndex++, false, bodies, contacts, joints, _islandBrokenJointPool.Get())
                 {
                     MapUid = mapUid.Value
                 };
@@ -555,6 +590,14 @@ public abstract partial class SharedPhysicsSystem
                 }
 
                 body.IslandIndex[idx] = i;
+            }
+
+            // Lupine: a body that joined the lone island only borrowed these lists; the next seed takes them back.
+            if (idx == loneIsland.Index)
+            {
+                _islandBodyPool.Return(bodies);
+                _islandContactPool.Return(contacts);
+                _islandJointPool.Return(joints);
             }
         }
 
@@ -593,7 +636,7 @@ public abstract partial class SharedPhysicsSystem
         }
 
         _islandJointPool.Return(island.Joints);
-        island.BrokenJoints.Clear();
+        _islandBrokenJointPool.Return(island.BrokenJoints);
     }
 
     protected virtual void Cleanup(float frameTime)
@@ -662,6 +705,10 @@ public abstract partial class SharedPhysicsSystem
         var linearVelocities = _solveIslandsJob.LinearVelocities;
         var angularVelocities = _solveIslandsJob.AngularVelocities;
         var sleepStatus = _solveIslandsJob.SleepStatus;
+        // Wolfgate: what each root's new position is before it is rounded to a float; see SetPreciseRootPosition.
+        // Prediction replays from server state every tick, so there is nothing to carry over there.
+        _recordPreciseRoots = _preciseRootPositions && !prediction;
+        _solvedPrecise = _recordPreciseRoots ? ArrayPool<Vector2d>.Shared.Rent(totalBodies) : Array.Empty<Vector2d>();
         // Discard sleep flags from the previous solve.
         Array.Clear(sleepStatus, 0, totalBodies);
 
@@ -679,6 +726,10 @@ public abstract partial class SharedPhysicsSystem
             UpdateBodies(in island, solvedPositions, solvedAngles, linearVelocities, angularVelocities);
             SleepBodies(in island, sleepStatus);
         }
+
+        if (_recordPreciseRoots)
+            ArrayPool<Vector2d>.Shared.Return(_solvedPrecise);
+        _solvedPrecise = Array.Empty<Vector2d>();
     }
 
     private sealed class SolveIslandsJob : IParallelRobustJob
@@ -726,6 +777,17 @@ public abstract partial class SharedPhysicsSystem
     }
 
     /// <summary>
+    /// Wolfgate: whether roots keep a double-precision position between steps (physics.precise_root_positions).
+    /// </summary>
+    private bool _preciseRootPositions;
+
+    /// <summary>
+    /// Whether the step being solved records root positions, and the positions it solved, by island offset.
+    /// </summary>
+    private bool _recordPreciseRoots;
+    private Vector2d[] _solvedPrecise = Array.Empty<Vector2d>();
+
+    /// <summary>
     ///     Go through all the bodies in this island and solve.
     /// </summary>
     private void SolveIsland(
@@ -740,6 +802,7 @@ public abstract partial class SharedPhysicsSystem
     {
         var bodyCount = island.Bodies.Count;
         var positions = ArrayPool<Vector2>.Shared.Rent(bodyCount);
+        var origins = ArrayPool<Vector2d>.Shared.Rent(bodyCount);
         var angles = ArrayPool<float>.Shared.Rent(bodyCount);
         var offset = island.Offset;
         var gravity = Gravity;
@@ -750,10 +813,15 @@ public abstract partial class SharedPhysicsSystem
             var bodyEnt = island.Bodies[i];
             var body = bodyEnt.Comp1;
             var xform = bodyEnt.Comp2;
-            var (worldPos, worldRot) =
-                _transform.GetWorldPositionRotation(xform);
+            // Solve relative to an origin near the body, reached in doubles, so a body far from the map origin keeps
+            // the sub-centimetre position that float world coordinates can't hold. Contacts and joints only use
+            // differences of positions, so a shared origin per island changes nothing else. Lone bodies share no
+            // constraints and each get their own origin.
+            var (worldPosD, worldRotD) = _transform.GetWorldPositionRotationPrecise(bodyEnt.Owner, xform);
+            origins[i] = i == 0 || island.LoneIsland ? worldPosD : origins[0];
+            var worldPos = new Vector2((float) (worldPosD.X - origins[i].X), (float) (worldPosD.Y - origins[i].Y));
 
-            var transform = new Transform(worldPos, worldRot);
+            var transform = new Transform(worldPos, (float) worldRotD);
             var position = Physics.Transform.Mul(transform, body.LocalCenter);
             // DebugTools.Assert(!float.IsNaN(position.X) && !float.IsNaN(position.Y));
             var angle = transform.Quaternion2D.Angle;
@@ -904,7 +972,7 @@ public abstract partial class SharedPhysicsSystem
         // Solve positions now and store for later; we can't write this safely in parallel.
         var bodies = island.Bodies;
 
-        FinalisePositions(0, bodyCount, offset, bodies, positions, angles, solvedPositions, solvedAngles);
+        FinalisePositions(0, bodyCount, offset, bodies, positions, origins, angles, solvedPositions, solvedAngles);
 
         // Check sleep status for all of the bodies
         // Writing sleep timer is safe but updating awake or not is not safe.
@@ -978,17 +1046,23 @@ public abstract partial class SharedPhysicsSystem
 
         // Cleanup
         ArrayPool<Vector2>.Shared.Return(positions);
+        ArrayPool<Vector2d>.Shared.Return(origins);
         ArrayPool<float>.Shared.Return(angles);
         ArrayPool<ContactVelocityConstraint>.Shared.Return(velocityConstraints);
         ArrayPool<ContactPositionConstraint>.Shared.Return(positionConstraints);
     }
 
-    private void FinalisePositions(int start, int end, int offset, List<Entity<PhysicsComponent, TransformComponent>> bodies, Vector2[] positions, float[] angles, Vector2[] solvedPositions, float[] solvedAngles)
+    private void FinalisePositions(int start, int end, int offset, List<Entity<PhysicsComponent, TransformComponent>> bodies, Vector2[] positions, Vector2d[] origins, float[] angles, Vector2[] solvedPositions, float[] solvedAngles)
     {
+        var record = _recordPreciseRoots;
+
         for (var i = start; i < end; i++)
         {
             var ent = bodies[i];
             var body = ent.Comp1;
+
+            if (record)
+                _solvedPrecise[offset + i] = new Vector2d(double.NaN, double.NaN);
 
             if (body.BodyType == BodyType.Static)
                 continue;
@@ -999,17 +1073,22 @@ public abstract partial class SharedPhysicsSystem
             if (!TryComp(xform.ParentUid, out TransformComponent? transform))
                 continue;
 
-            var (_, parentRot, parentInvMatrix) = _transform.GetWorldPositionRotationInvMatrix(transform);
-            var worldRot = (float) (parentRot + xform._localRotation);
+            var (parentPos, parentRot) = _transform.GetWorldPositionRotationPrecise(xform.ParentUid, transform);
+            var worldRot = (float) (parentRot + xform._localRotation.Theta);
 
             var angle = angles[i];
 
             var q = new Quaternion2D(angle);
             var adjustedPosition = positions[i] - Physics.Transform.Mul(q, body.LocalCenter);
 
-            var solvedPosition = Vector2.Transform(adjustedPosition, parentInvMatrix);
+            // Back to local coordinates in doubles; see the origin note in SolveIsland.
+            var solvedPrecise = SharedTransformSystem.WorldToLocalPrecise(origins[i], adjustedPosition, parentPos, parentRot);
+            var solvedPosition = new Vector2((float) solvedPrecise.X, (float) solvedPrecise.Y);
             solvedPositions[offset + i] = solvedPosition - xform.LocalPosition;
             solvedAngles[offset + i] = angle - worldRot;
+
+            if (record && xform.ParentUid == xform.MapUid)
+                _solvedPrecise[offset + i] = solvedPrecise;
         }
     }
 
@@ -1072,6 +1151,15 @@ public abstract partial class SharedPhysicsSystem
                     xform.LocalPosition + position,
                     xform.LocalRotation + angle,
                     xform);
+
+                // Wolfgate: a root keeps the part of its new position that the float just dropped.
+                if (_recordPreciseRoots && xform.Running)
+                {
+                    var precise = _solvedPrecise[offset + i];
+
+                    if (!double.IsNaN(precise.X))
+                        _transform.SetPreciseRootPosition(uid, xform, precise);
+                }
             }
 
             if (physicsDirtied)

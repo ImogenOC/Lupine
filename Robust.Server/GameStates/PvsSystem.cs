@@ -103,6 +103,27 @@ internal sealed partial class PvsSystem : EntitySystem
     private readonly HashSet<EntityUid> _toDelete = new();
 
     /// <summary>
+    /// Ticks an entity may stay out of a client's view before it is evicted from that client. 0 disables eviction.
+    /// </summary>
+    private uint _evictAgeTicks;
+
+    /// <summary>
+    /// Ticks between eviction sweeps of one client.
+    /// </summary>
+    private uint _evictIntervalTicks = 1;
+
+    /// <summary>
+    /// Most entities one sweep evicts from a client.
+    /// </summary>
+    private int _evictBudget;
+
+    /// <summary>
+    /// PVS indices of the grids and maps in <see cref="PvsOverrideSystem.RangeLimited"/>, snapshotted each tick for
+    /// the leave job, which evicts them from a client instead of detaching them.
+    /// </summary>
+    private readonly HashSet<PvsIndex> _rangeLimitedRoots = new();
+
+    /// <summary>
     /// The sessions that are currently being processed. Note that this is in general used by parallel & async tasks.
     /// Hence player disconnection processing is deferred and only run via <see cref="ProcessDisconnections"/>.
     /// </summary>
@@ -155,6 +176,11 @@ internal sealed partial class PvsSystem : EntitySystem
         Subs.CVar(_configManager, CVars.NetForceAckThreshold, OnForceAckChanged, true);
         Subs.CVar(_configManager, CVars.NetPvsAsync, OnAsyncChanged, true);
         Subs.CVar(_configManager, CVars.NetPvsCompressLevel, ResetParallelism, true);
+        Subs.CVar(_configManager, CVars.NetPvsEvictSeconds, OnEvictSecondsChanged, true);
+        Subs.CVar(_configManager, CVars.NetPvsEvictInterval, OnEvictIntervalChanged, true);
+        Subs.CVar(_configManager, CVars.NetPvsEvictBudget, OnEvictBudgetChanged, true);
+        Subs.CVar(_configManager, CVars.NetPvsEvictScan, OnEvictScanChanged, true);
+        Subs.CVar(_configManager, CVars.NetPvsForceDelta, OnForceDeltaChanged, true);
 
         _serverGameStateManager.ClientAck += OnClientAck;
         _serverGameStateManager.ClientRequestFull += OnClientRequestFull;
@@ -202,6 +228,12 @@ internal sealed partial class PvsSystem : EntitySystem
 
         // Ensure each session has a PvsSession entry before starting any parallel jobs.
         CacheSessionData(players);
+
+        _trafficStats.BeginTick(); // Wolfgate: net stats
+
+        // Lupine: the last leave job has finished; take out what clients held under the roots it evicted.
+        if (CullingEnabled)
+            EvictRootDescendants();
 
         // Get visible chunks, and update any dirty chunks.
         BeforeSerializeStates();
@@ -441,6 +473,17 @@ internal sealed partial class PvsSystem : EntitySystem
         DebugTools.Assert(_chunks.Values.All(x => Exists(x.Map) && Exists(x.Root)));
         DebugTools.Assert(_chunkSets.Keys.All(Exists));
 
+        // Eviction sweeps read every session data slot, so the job clearing freed slots must be done first. Already
+        // waited for in ProcessDisconnections; kept so a caller that skips that still can't race the job.
+        WaitDeletionTask();
+
+        _rangeLimitedRoots.Clear();
+        foreach (var uid in _pvsOverride.RangeLimited)
+        {
+            if (_metaQuery.TryGetComponent(uid, out var meta) && meta.PvsData != PvsIndex.Invalid)
+                _rangeLimitedRoots.Add(meta.PvsData);
+        }
+
         var ackJob = ProcessQueuedAcks();
 
         // Figure out what chunks players can see and cache some chunk data.
@@ -457,6 +500,10 @@ internal sealed partial class PvsSystem : EntitySystem
     {
         WaitSendTask();
         WaitLeaveTask();
+
+        // Lupine: the deletions job walks every session's data; freeing a leaving session's memory, or adding a new
+        // session (CacheSessionData, next), while it runs read freed memory and crashed the process.
+        WaitDeletionTask();
 
         foreach (var session in _disconnected)
         {

@@ -111,16 +111,30 @@ namespace Robust.Shared.Physics.Systems
             SubscribeLocalEvent<PhysicsComponent, ComponentShutdown>(OnPhysicsShutdown);
             SubscribeLocalEvent<PhysicsComponent, ComponentGetState>(OnPhysicsGetState);
             SubscribeLocalEvent<PhysicsComponent, ComponentHandleState>(OnPhysicsHandleState);
+            SubscribeLocalEvent<PhysicsComponent, EntityPausedEvent>(OnPhysicsPaused);
+            SubscribeLocalEvent<PhysicsComponent, EntityUnpausedEvent>(OnPhysicsUnpaused);
             InitializeIsland();
             InitializeContacts();
 
+            Subs.CVar(_cfg, CVars.PhysicsSleepPausedBodies, value => _sleepPausedBodies = value, true);
+            Subs.CVar(_cfg, CVars.PhysicsPreciseRootPositions, OnPreciseRootPositionsChange, true);
+            Subs.CVar(_cfg, CVars.PhysicsPreciseContacts, value => _preciseContacts = value, true);
             Subs.CVar(_cfg, CVars.AutoClearForces, OnAutoClearChange, true);
             Subs.CVar(_cfg, CVars.NetTickrate, UpdateSubsteps, true);
             Subs.CVar(_cfg, CVars.TargetMinimumTickrate, UpdateSubsteps, true);
         }
 
+        private void OnPreciseRootPositionsChange(bool value)
+        {
+            _preciseRootPositions = value;
+
+            if (!value)
+                _transform.ClearPreciseRootPositions();
+        }
+
         private void OnPhysicsShutdown(EntityUid uid, PhysicsComponent component, ComponentShutdown args)
         {
+            _transform.ClearPreciseRootPosition(uid);
             SetCanCollide(uid, false, false, body: component);
             DebugTools.Assert(!component.Awake);
 
@@ -203,6 +217,10 @@ namespace Robust.Shared.Physics.Systems
         {
             DebugTools.Assert(!Deleted(uid));
             _joints.ClearJoints(uid);
+
+            // Lupine: the contact scan destroys contacts in nullspace, so it must see parked ones.
+            if (body != null)
+                WakeContacts(body);
 
             foreach (var child in xform._children)
             {

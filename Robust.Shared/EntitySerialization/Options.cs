@@ -31,6 +31,21 @@ public record struct SerializationOptions
     public bool ErrorOnOrphan = true;
 
     /// <summary>
+    /// Wolfgate: with <see cref="MissingEntityBehaviour.Ignore"/>, write a reference to a live entity that is not
+    /// being saved as that entity itself instead of "invalid". A load by the same server process gets the entity
+    /// back if it still exists; any other load reads it as invalid. For saves that are read back within a round,
+    /// where what the saved entities point at outside themselves is still there.
+    /// </summary>
+    public bool KeepExternalReferences = false;
+
+    /// <summary>
+    /// Wolfgate: with <see cref="KeepExternalReferences"/>, also write an entity's parent that is not being saved
+    /// as that entity, instead of marking the entity an orphan. Loaded by the same process it comes back parented
+    /// where it was: for saving part of what stands on a grid or map that stays, and putting it back later.
+    /// </summary>
+    public bool KeepExternalParents = false;
+
+    /// <summary>
     /// Log level to use when auto-including entities while serializing. Null implies no logs.
     /// See <see cref="MissingEntityBehaviour"/>.
     /// </summary>
