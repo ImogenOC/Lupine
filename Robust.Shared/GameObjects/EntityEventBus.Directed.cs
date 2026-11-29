@@ -654,63 +654,70 @@ namespace Robust.Shared.GameObjects
             }
         }
 
+        // Lupine: writes plain entries into the caller's buffer instead of allocating a closure per handler.
+        // The closure's work moved to DispatchOrderedDirected unchanged.
         private void EntCollectOrdered(
-            EntityUid euid,
+            EventTable eventTable,
+            (int Start, int Count) indices,
             Type eventType,
-            ref ValueList<OrderedEventDispatch> found)
+            Span<OrderedEventDispatch> found,
+            ref int count)
         {
-            if (!_entEventTables.TryGetValue(euid, out var eventTable))
-                return;
-
-            if (!eventTable.EventIndices.TryGetValue(eventType, out var indices))
-                return;
-
             DebugTools.Assert(indices.Count > 0);
             DebugTools.Assert(indices.Start >= 0);
-            var version = eventTable.Version;
             var idx = indices.Start;
-            while (idx != -1)
+            for (var i = 0; i < indices.Count; i++)
             {
+                DebugTools.Assert(idx >= 0);
                 var entryIdx = idx;
                 ref var entry = ref eventTable.ComponentLists[idx];
                 idx = entry.Next;
-                var comp = entry.ComponentInstance;
                 var compIdx = entry.Component;
                 var compSubs = _eventSubs[compIdx.Value];
                 var reg = compSubs[eventType];
 
-                found.Add(new OrderedEventDispatch(
-                    (ref Unit ev) =>
-                    {
-                        var dispatchComp = comp;
-                        if (eventTable.Version != version)
-                        {
-                            if (!_entMan.TryGetComponent(euid, compIdx, out dispatchComp))
-                                return;
-                        }
-                        else
-                        {
-                            dispatchComp = eventTable.ComponentLists[entryIdx].ComponentInstance;
-                        }
+                found[count++] = new OrderedEventDispatch(null, reg, compIdx, entryIdx, reg.Order);
+            }
 
-                        if (dispatchComp.Deleted)
-                            return;
+            DebugTools.Assert(idx == -1);
+        }
+
+        /// <summary>
+        /// Lupine: runs one directed handler of an ordered raise, as the closure upstream builds per handler did.
+        /// </summary>
+        private void DispatchOrderedDirected(
+            EntityUid euid,
+            EventTable eventTable,
+            int version,
+            in OrderedEventDispatch dispatch,
+            ref Unit ev)
+        {
+            IComponent? dispatchComp;
+            if (eventTable.Version != version)
+            {
+                if (!_entMan.TryGetComponent(euid, dispatch.Component, out dispatchComp))
+                    return;
+            }
+            else
+            {
+                dispatchComp = eventTable.ComponentLists[dispatch.Entry].ComponentInstance;
+            }
+
+            if (dispatchComp.Deleted)
+                return;
 
 #if DEBUG
-                        eventTable.DirectedDispatchDepth++;
+            eventTable.DirectedDispatchDepth++;
 #endif
-                        try
-                        {
-                            reg.Handler(euid, dispatchComp, ref ev);
-                        }
-                        finally
-                        {
+            try
+            {
+                dispatch.Directed!.Handler(euid, dispatchComp, ref ev);
+            }
+            finally
+            {
 #if DEBUG
-                            eventTable.DirectedDispatchDepth--;
+                eventTable.DirectedDispatchDepth--;
 #endif
-                        }
-                    },
-                    reg.Order));
             }
         }
 
