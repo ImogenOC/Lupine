@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Linq;
 using Robust.Shared.Collections;
@@ -11,15 +12,22 @@ namespace Robust.Shared.GameObjects
         private static void CollectBroadcastOrdered(
             EventSource source,
             EventData sub,
-            ref ValueList<OrderedEventDispatch> found)
+            Span<OrderedEventDispatch> found,
+            ref int count)
         {
             foreach (var handler in sub.BroadcastRegistrations.Span)
             {
                 if ((handler.Mask & source) != 0)
-                    found.Add(new OrderedEventDispatch(handler.Handler, handler.Order));
+                    found[count++] = new OrderedEventDispatch(handler.Handler, null, default, 0, handler.Order);
             }
         }
 
+        // Lupine: upstream built a new ValueList and one closure per directed handler on every ordered raise, which
+        // dominated round restart and grid loads (move events during mass deletes and spawns). The handlers now go
+        // into a buffer sized up front from the subscriber counts: a local for a single handler, otherwise an array
+        // rented from the shared pool. A nested raise rents its own array, so a handler raising another ordered
+        // event can't overwrite this one's list. Collection order, the sort and the dispatch checks are unchanged,
+        // so handlers run in exactly the order and with the results they did before.
         private void RaiseLocalOrdered(
             EntityUid uid,
             Type eventType,
@@ -30,26 +38,65 @@ namespace Robust.Shared.GameObjects
             if (!subs.OrderingUpToDate)
                 UpdateOrderSeq(eventType, subs);
 
-            var found = new ValueList<OrderedEventDispatch>();
+            var broadcastCount = broadcast ? subs.BroadcastRegistrations.Count : 0;
 
-            if (broadcast)
-                CollectBroadcastOrdered(EventSource.Local, subs, ref found);
-
-            // TODO PERF
-            // consider ordering the linked list itself?
-            // Then make broadcast events always a lower priority and replace the valuelist with stackalloc?
-            EntCollectOrdered(uid, eventType, ref found);
-
-            DispatchOrderedEvents(ref unitRef, ref found);
-        }
-
-        private static void DispatchOrderedEvents(ref Unit eventArgs, ref ValueList<OrderedEventDispatch> found)
-        {
-            found.Sort(OrderedEventDispatchComparer.Instance);
-
-            foreach (var (handler, _) in found.Span)
+            EventTable? eventTable = null;
+            (int Start, int Count) indices = default;
+            if (_entEventTables.TryGetValue(uid, out var table)
+                && table.EventIndices.TryGetValue(eventType, out indices))
             {
-                handler(ref eventArgs);
+                eventTable = table;
+            }
+
+            var capacity = broadcastCount + indices.Count;
+            if (capacity == 0)
+                return;
+
+            OrderedEventDispatch single = default;
+            OrderedEventDispatch[]? rented = null;
+            scoped Span<OrderedEventDispatch> buffer;
+            if (capacity == 1)
+            {
+                buffer = new Span<OrderedEventDispatch>(ref single);
+            }
+            else
+            {
+                rented = ArrayPool<OrderedEventDispatch>.Shared.Rent(capacity);
+                buffer = rented;
+            }
+
+            var count = 0;
+            try
+            {
+                if (broadcast)
+                    CollectBroadcastOrdered(EventSource.Local, subs, buffer, ref count);
+
+                var version = 0;
+                if (eventTable != null)
+                {
+                    version = eventTable.Version;
+                    EntCollectOrdered(eventTable, indices, eventType, buffer, ref count);
+                }
+
+                var found = buffer[..count];
+                found.Sort(OrderedEventDispatchComparer.Instance);
+
+                foreach (ref readonly var dispatch in found)
+                {
+                    if (dispatch.Broadcast != null)
+                        dispatch.Broadcast(ref unitRef);
+                    else
+                        DispatchOrderedDirected(uid, eventTable!, version, in dispatch, ref unitRef);
+                }
+            }
+            finally
+            {
+                if (rented != null)
+                {
+                    // The entries hold handlers and registrations; don't keep them alive in the pool.
+                    rented.AsSpan(0, count).Clear();
+                    ArrayPool<OrderedEventDispatch>.Shared.Return(rented);
+                }
             }
         }
 
@@ -157,7 +204,16 @@ namespace Robust.Shared.GameObjects
             }
         }
 
-        private record struct OrderedEventDispatch(RefEventHandler Handler, int Order);
+        /// <summary>
+        /// One handler of an ordered raise. Lupine: a directed entry holds its registration and its slot in the
+        /// entity's event table instead of a closure; <see cref="DispatchOrderedDirected"/> resolves the component.
+        /// </summary>
+        private readonly record struct OrderedEventDispatch(
+            RefEventHandler? Broadcast,
+            DirectedRegistration? Directed,
+            CompIdx Component,
+            int Entry,
+            int Order);
 
         private sealed class OrderedEventDispatchComparer : IComparer<OrderedEventDispatch>
         {
