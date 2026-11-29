@@ -74,7 +74,6 @@ internal sealed partial class PvsSystem : EntitySystem
     /// Per-tick ack data to avoid re-allocating.
     /// </summary>
     private readonly List<PvsSession> _toAck = new();
-    internal readonly HashSet<ICommonSession> PendingAcks = new();
 
     private PvsAckJob _ackJob;
     private PvsChunkJob _chunkJob;
