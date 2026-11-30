@@ -129,7 +129,9 @@ public sealed partial class ToolshedManager
             ourCtx = new OldShellInvocationContext(session);
             _contexts[idx] = ourCtx;
         }
-        else if (session.Player != null && ourCtx.Shell?.Player != session.Player)
+        // Lupine: bind to the calling shell every time. The console context is shared by the host and every sudo
+        // caller; keyed to the first caller's shell, its output (errors included) went to that caller.
+        else if (ourCtx.Shell != session)
         {
             // Cached context lost its shell on disconnect, use the live one.
             ourCtx.Shell = session;
@@ -183,7 +185,8 @@ public sealed partial class ToolshedManager
         var idx = shell.Player?.UserId ?? new NetUserId();
         if (!_contexts.TryGetValue(idx, out var ourCtx))
             ourCtx = _contexts[idx] = new OldShellInvocationContext(shell);
-        else if (shell.Player != null && ourCtx.Shell?.Player != shell.Player)
+        // Lupine: bind to the calling shell, as InvokeCommand does.
+        else if (ourCtx.Shell != shell)
             ourCtx.Shell = shell;
 
         return GetCompletions(ourCtx, command);
