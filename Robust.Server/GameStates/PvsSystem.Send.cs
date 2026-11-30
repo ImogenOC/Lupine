@@ -55,22 +55,16 @@ internal sealed partial class PvsSystem
             if (msg.HasWritten && msg.ShouldSendReliably())
             {
                 data.RequestedFull = false;
-                lock (PendingAcks)
-                {
-                    data.LastReceivedAck = sendTick;
-                    PendingAcks.Add(data.Session);
-                }
+                // Lupine: taken up by ProcessQueuedAcks after this job finishes, so client acks on the game thread
+                // don't contend with this job for a lock.
+                data.ReliableAck = sendTick;
             }
         }
         else
         {
             // Always "ack" dummy sessions.
             data.RequestedFull = false;
-            lock (PendingAcks)
-            {
-                data.LastReceivedAck = sendTick;
-                PendingAcks.Add(data.Session);
-            }
+            data.ReliableAck = sendTick;
         }
     }
 

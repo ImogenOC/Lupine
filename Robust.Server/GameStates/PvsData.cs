@@ -106,6 +106,17 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     public GameTick LastReceivedAck;
 
     /// <summary>
+    /// Lupine: a client ack raised <see cref="LastReceivedAck"/> since acks were last processed. Game thread only.
+    /// </summary>
+    public bool AckPending;
+
+    /// <summary>
+    /// Lupine: the tick of a state the send job delivered reliably, which counts as acked. Written only by the send job;
+    /// the game thread reads and clears it after waiting for that job, so acks need no lock against it.
+    /// </summary>
+    public GameTick ReliableAck;
+
+    /// <summary>
     /// Start tick for the time window of data that has to be sent to this player.
     /// </summary>
     public GameTick FromTick;
@@ -136,6 +147,40 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     /// Whether we should force reliable sending of the <see cref="MsgState"/>.
     /// </summary>
     public bool ForceSendReliably { get; set; }
+
+    /// <summary>
+    /// Deletions this client still needs: global deletions newer than its last ack plus its own evictions.
+    /// Rebuilt every tick by <see cref="PvsSystem.BuildDeletions"/>.
+    /// </summary>
+    public readonly List<NetEntity> Deletions = new();
+
+    /// <summary>
+    /// Entities evicted from this client with the tick they were evicted on. An entry stays until the client acks a
+    /// tick at or past it, since the deletion rides along in every state until then.
+    /// </summary>
+    public readonly List<(NetEntity Entity, GameTick Tick)> Evicted = new();
+
+    /// <summary>
+    /// Range-limited roots the leave job evicted from this client. Everything the client holds under them is evicted on
+    /// the main thread before the next state is built; see <see cref="PvsSystem.EvictRootDescendants"/>.
+    /// </summary>
+    public readonly List<NetEntity> EvictedRoots = new();
+
+    /// <summary>
+    /// First tick at which this client's held entities are swept for eviction again.
+    /// </summary>
+    public GameTick NextEvictionSweep;
+
+    /// <summary>
+    /// Where the last eviction sweep stopped, so a budget-limited sweep walks the whole data memory over time.
+    /// </summary>
+    public int EvictionCursor;
+
+    /// <summary>
+    /// Last tick whose state left out a force-sent entity. Until the client acks a later state it may not hold the
+    /// whole force-send list, so it takes the full walk; see PvsSystem.ForceDelta.cs.
+    /// </summary>
+    public GameTick ForceIncomplete;
 
     /// <summary>
     /// Clears all stored game state data. This should only be used after the game state has been serialized.
@@ -174,6 +219,12 @@ internal struct PvsData
     /// present in that state.
     /// </summary>
     public GameTick EntityLastAcked;
+
+    /// <summary>
+    /// Tick at which the server told this player to delete the entity because it had been out of view for too long.
+    /// The entity is held back until the player acks a later tick, then sent as new if it re-enters view.
+    /// </summary>
+    public GameTick Evicted;
 }
 
 /// <summary>

@@ -281,6 +281,42 @@ namespace Robust.Shared
             CVarDef.Create("net.pvs_async", true, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
+        /// Seconds an entity may stay out of a client's view before the server tells that client to delete its copy.
+        /// The entity is sent in full if it comes back into view. 0 disables eviction.
+        /// </summary>
+        public static readonly CVarDef<float> NetPvsEvictSeconds =
+            CVarDef.Create("net.pvs_evict_seconds", 300f, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Seconds between sweeps of one client's held entities for eviction. See <see cref="NetPvsEvictSeconds"/>.
+        /// </summary>
+        public static readonly CVarDef<float> NetPvsEvictInterval =
+            CVarDef.Create("net.pvs_evict_interval", 1f, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Entity slots one sweep scans per client before stopping; the next sweep carries on where it left off. Keeps
+        /// a sweep cheap at 600k entities: 16k slots a second covers the table in about 40 s, well inside the
+        /// eviction age. A full-table scan per sweep cost 24 ms/s at 100 players.
+        /// </summary>
+        public static readonly CVarDef<int> NetPvsEvictScan =
+            CVarDef.Create("net.pvs_evict_scan", 16384, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Force-sent entities (every grid and map) are added to a client's state only on ticks where they changed
+        /// since the state it last acked, instead of on every tick. The client keeps holding the rest. Clients that
+        /// just joined, asked for a full state or ack more than 20 ticks late get the whole list as before. Off until
+        /// a test server has run it.
+        /// </summary>
+        public static readonly CVarDef<bool> NetPvsForceDelta =
+            CVarDef.Create("net.pvs_force_delta", false, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Most entities one sweep evicts from a client, so the client never deletes a large batch in one frame.
+        /// </summary>
+        public static readonly CVarDef<int> NetPvsEvictBudget =
+            CVarDef.Create("net.pvs_evict_budget", 1000, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
         /// View size to take for PVS calculations, as the size of the sides of a square centered on the view points of
         /// clients. See also <see cref="NetPvsPriorityRange"/>.
         /// </summary>
@@ -515,6 +551,20 @@ namespace Robust.Shared
         /// </remarks>
         public static readonly CVarDef<int> TransferStreamLimit =
             CVarDef.Create("transfer.stream_limit", 10, CVar.SERVERONLY);
+
+        /// <summary>
+        /// Seconds a joining client has to reach the websocket transfer channel before the server switches it to the game
+        /// connection. A stock client follows the switch. 0 waits forever, as upstream does.
+        /// </summary>
+        public static readonly CVarDef<float> TransferHttpFallbackSeconds =
+            CVarDef.Create("transfer.http_fallback_seconds", 8f, CVar.SERVERONLY);
+
+        /// <summary>
+        /// Whether a player whose transfer socket failed or dropped gets the game connection straight away on later joins,
+        /// until the server restarts.
+        /// </summary>
+        public static readonly CVarDef<bool> TransferHttpFallbackRemember =
+            CVarDef.Create("transfer.http_fallback_remember", true, CVar.SERVERONLY);
 
         /// <summary>
         /// Artificially delay transfer operations to simulate slow network. Debug option.
@@ -1505,6 +1555,92 @@ namespace Robust.Shared
         /// </summary>
         public static readonly CVarDef<bool> GridSplitting =
             CVarDef.Create("physics.grid_splitting", true, CVar.ARCHIVE | CVar.REPLICATED | CVar.SERVER);
+
+        /// <summary>
+        /// Margin in metres added around a fixture's box in the broadphase tree. A body is only reinserted and
+        /// re-paired once its exact box leaves the fat one, instead of on every move. 0 (the default) keeps exact
+        /// boxes: with 0.1 the swept ship-round test detonates behind the wall it should stop at, cause not yet
+        /// found, so it is opt-in for a test server. Read by shared code, so registered on both sides but not
+        /// replicated: a stock client never learns of it.
+        /// </summary>
+        public static readonly CVarDef<float> PhysicsBroadphaseMargin =
+            CVarDef.Create("physics.broadphase_margin", 0f, CVar.ARCHIVE);
+
+        /// <summary>
+        /// Whether a body standing on a non-empty tile of its own grid skips the map-wide grid lookup on each move.
+        /// Changes which grid wins when two overlap: the current one stays, where the lookup may pick the other. Off by
+        /// default because content's gravity test encodes the lookup's choice; opt-in for a test server.
+        /// </summary>
+        public static readonly CVarDef<bool> PhysicsTraversalTileFastPath =
+            CVarDef.Create("physics.traversal_tile_fast_path", false, CVar.ARCHIVE);
+
+        /// <summary>
+        /// Whether the contact scan sets aside contacts whose bodies are both asleep (or asleep against static) until
+        /// one wakes, instead of visiting them every step. Same results either way; off is the upstream scan.
+        /// </summary>
+        public static readonly CVarDef<bool> PhysicsAwakeContacts =
+            CVarDef.Create("physics.awake_contacts", true, CVar.ARCHIVE);
+
+        /// <summary>
+        /// Whether pausing an entity puts its awake body to sleep until it is unpaused, so paused bodies cost
+        /// nothing in the solver loops.
+        /// </summary>
+        public static readonly CVarDef<bool> PhysicsSleepPausedBodies =
+            CVarDef.Create("physics.sleep_paused_bodies", true, CVar.ARCHIVE);
+
+        /// <summary>
+        /// Whether a body parented directly to a map (a grid, or anything loose in space) keeps the position the
+        /// solver reached in doubles between steps. A float is only good to 8 mm 76 km from the map origin, so
+        /// without this a far grid loses part of every step: slow drift stalls, turns shake and docked grids are
+        /// rounded apart. The networked position is still the float.
+        /// </summary>
+        public static readonly CVarDef<bool> PhysicsPreciseRootPositions =
+            CVarDef.Create("physics.precise_root_positions", true, CVar.ARCHIVE);
+
+        /// <summary>
+        /// Whether contact manifolds more than 16 km from the map origin are built around the first body, with the
+        /// second placed by a difference taken in doubles, instead of from float world positions. Without this the
+        /// rounding of those positions lands in the contact points, and everything touching something on a moving
+        /// far ship is nudged every tick. Contacts nearer the origin are unchanged.
+        /// </summary>
+        public static readonly CVarDef<bool> PhysicsPreciseContacts =
+            CVarDef.Create("physics.precise_contacts", true, CVar.ARCHIVE);
+
+        /// <summary>
+        /// Whether removing an anchored entity from a tile swaps the last entry into its place instead of shifting the
+        /// list. Changes the order anchored entities are enumerated in on that tile.
+        /// </summary>
+        public static readonly CVarDef<bool> MapAnchoredSwapRemove =
+            CVarDef.Create("map.anchored_swap_remove", true, CVar.ARCHIVE);
+
+        /// <summary>
+        /// Whether the server compiles the serializer's write delegates for every component type on a worker thread at
+        /// startup, so the first grid save of a round doesn't compile them one by one on the main thread.
+        /// </summary>
+        public static readonly CVarDef<bool> SerializationPrecompile =
+            CVarDef.Create("serialization.precompile", true, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Whether a batch of incoming encrypted packets is decrypted in parallel before being handled in order.
+        /// Off until a test server has run it: integration tests use an in-memory network and never reach this path.
+        /// Leave it off on a server running the async PVS send (<see cref="NetPvsAsync"/>): that job is still draining
+        /// one pool item per player when the next tick reads packets, and Parallel.For waits for a helper queued
+        /// behind it. Measured: 4 to 9 ms of game-thread time per batch, against 0.1 to 0.8 ms decrypting serially.
+        /// </summary>
+        public static readonly CVarDef<bool> NetParallelDecrypt =
+            CVarDef.Create("net.parallel_decrypt", false, CVar.ARCHIVE);
+
+        /// <summary>
+        /// Encrypted packets a batch needs before it is decrypted in parallel; smaller batches stay on the main thread.
+        /// </summary>
+        public static readonly CVarDef<int> NetParallelDecryptMin =
+            CVarDef.Create("net.parallel_decrypt_min", 16, CVar.ARCHIVE);
+
+        /// <summary>
+        /// Whether a message sent to many clients is serialised once and copied, instead of once per client.
+        /// </summary>
+        public static readonly CVarDef<bool> NetBroadcastSerializeOnce =
+            CVarDef.Create("net.broadcast_serialize_once", true, CVar.ARCHIVE);
 
         /// <summary>
         /// How much to enlarge grids when determining their fixture bounds.

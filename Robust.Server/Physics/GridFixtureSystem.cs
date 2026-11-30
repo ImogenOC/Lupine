@@ -59,6 +59,53 @@ namespace Robust.Server.Physics
 
         private HashSet<EntityUid> _entSet = new();
 
+        /// <summary>
+        /// Lupine: copies of a tile's anchored entities, so the unanchor and anchor events ReAnchor raises can't
+        /// change the list being walked. One for splits and one for merges, as a handler may merge during a split.
+        /// </summary>
+        private readonly List<EntityUid> _splitReAnchor = new();
+        private readonly List<EntityUid> _mergeReAnchor = new();
+
+        /// <summary>
+        /// Lupine: the entity a split or merge is moving right now. Upstream adds
+        /// <c>AnchorStateChangedEvent.Reanchoring</c> after v297; until the stock client has it, server content asks
+        /// <see cref="IsReanchoring"/> instead.
+        /// </summary>
+        private EntityUid? _reanchoring;
+
+        /// <summary>
+        /// Lupine: true while a grid split or merge moves this entity to the other grid, so the unanchor and anchor
+        /// events it raises meanwhile are not a real change of state. Server-only: shared content must not call it.
+        /// </summary>
+        public bool IsReanchoring(EntityUid uid) => _reanchoring == uid;
+
+        /// <summary>Lupine: <see cref="SharedTransformSystem.ReAnchor"/> with <see cref="IsReanchoring"/> set.</summary>
+        private void ReAnchorTracked(
+            EntityUid uid,
+            TransformComponent xform,
+            MapGridComponent oldGrid,
+            MapGridComponent newGrid,
+            Vector2i oldTilePos,
+            Vector2i tilePos,
+            EntityUid oldGridUid,
+            EntityUid newGridUid,
+            TransformComponent oldGridXform,
+            TransformComponent newGridXform,
+            Angle rotation)
+        {
+            var previous = _reanchoring;
+            _reanchoring = uid;
+            try
+            {
+                _xformSystem.ReAnchor(uid, xform, oldGrid, newGrid, oldTilePos, tilePos, oldGridUid, newGridUid,
+                    oldGridXform, newGridXform, rotation);
+            }
+            finally
+            {
+                _reanchoring = previous;
+            }
+        }
+
         public override void Initialize()
         {
             base.Initialize();
@@ -369,11 +416,22 @@ namespace Robust.Server.Physics
                             var snapgrid = node.Group.Chunk.GetSnapGrid((ushort) tile.X, (ushort) tile.Y);
                             if (snapgrid == null || snapgrid.Count == 0) continue;
 
-                            for (var j = snapgrid.Count - 1; j >= 0; j--)
+                            // Lupine: ReAnchor raises unanchor and anchor events, and a handler can take other
+                            // entities off this tile, so walk a copy. One a handler moved is left to the lookup pass.
+                            _splitReAnchor.Clear();
+                            _splitReAnchor.AddRange(snapgrid);
+
+                            for (var j = _splitReAnchor.Count - 1; j >= 0; j--)
                             {
-                                var ent = snapgrid[j];
-                                var xform = _xformQuery.GetComponent(ent);
-                                _xformSystem.ReAnchor(ent, xform,
+                                var ent = _splitReAnchor[j];
+                                if (!_xformQuery.TryGetComponent(ent, out var xform)
+                                    || !xform.Anchored
+                                    || xform.ParentUid != oldGridUid)
+                                {
+                                    continue;
+                                }
+
+                                ReAnchorTracked(ent, xform,
                                     oldGridComp, gridComp,
                                     tilePos, tilePos - tileOffset,
                                     oldGridUid, newGridUid,

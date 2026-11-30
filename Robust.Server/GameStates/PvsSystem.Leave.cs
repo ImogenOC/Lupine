@@ -8,6 +8,7 @@ using Robust.Shared.Log;
 using Robust.Shared.Network.Messages;
 using Robust.Shared.Player;
 using Robust.Shared.Threading;
+using Robust.Shared.Timing;
 using Robust.Shared.Utility;
 
 namespace Robust.Server.GameStates;
@@ -53,6 +54,24 @@ internal sealed partial class PvsSystem
             ref var data = ref session.DataMemory.GetRef(intPtr.Index);
             if (data.LastSeen == toTick)
                 continue;
+
+            // Wolfgate: a force-sent entity that had nothing to send this tick is still held by the client.
+            if (_forceHeld.Contains(intPtr))
+                continue;
+
+            // A range-limited grid or map must never sit detached on a client, which can't re-attach a grid's
+            // children. Delete it there instead; it is sent as new if a viewer comes back. The deletion first rides
+            // in the next tick's state, so that is the eviction tick. What the client holds under it goes too, on the
+            // main thread (EvictRootDescendants): this job runs while the next tick simulates.
+            if (_rangeLimitedRoots.Contains(intPtr))
+            {
+                var evictTick = new GameTick(toTick.Value + 1);
+                var root = IndexToNetEntity(intPtr);
+                session.Evicted.Add((root, evictTick));
+                session.EvictedRoots.Add(root);
+                data = new PvsData { Evicted = evictTick };
+                continue;
+            }
 
             ref var meta = ref _metadataMemory.GetRef(intPtr.Index);
             if (meta.IsChunkEntity)
