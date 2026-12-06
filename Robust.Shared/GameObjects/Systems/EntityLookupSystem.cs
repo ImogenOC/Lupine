@@ -80,6 +80,12 @@ public sealed partial class EntityLookupSystem : EntitySystem
     /// See <see cref="CVars.PhysicsBroadphaseMargin"/>.
     /// </summary>
     private float _broadphaseMargin;
+
+    /// <summary>
+    /// Lupine: entities whose proxies keep a fat box of their own size instead of <see cref="_broadphaseMargin"/>.
+    /// See <see cref="SetProxyMargin"/>.
+    /// </summary>
+    private readonly Dictionary<EntityUid, float> _proxyMargins = new();
     [Dependency] private IGameTiming _timing = default!;
     [Dependency] private INetManager _netMan = default!;
     [Dependency] private SharedContainerSystem _container = default!;
@@ -141,6 +147,38 @@ public sealed partial class EntityLookupSystem : EntitySystem
         SubscribeLocalEvent<CollisionChangeEvent>(OnPhysicsUpdate);
 
         Subs.CVar(_cfg, CVars.PhysicsBroadphaseMargin, value => _broadphaseMargin = MathF.Max(0f, value), true);
+        EntityManager.EntityDeleted += OnProxyMarginEntityDeleted;
+    }
+
+    /// <summary>
+    /// Lupine: gives one entity's fixture proxies a fat box <paramref name="margin"/> metres larger than the exact one,
+    /// whatever <c>physics.broadphase_margin</c> says; 0 or less goes back to the cvar. While a moving body stays
+    /// inside its fat box it is neither reinserted in the tree nor re-paired, so this suits a body that moves every tick
+    /// and whose own mask is empty, such as a ship shield following its hull: only other movers pair with it, and they
+    /// search the tree on their own moves. Ray queries still test each proxy's exact box. Takes effect on the
+    /// entity's next move. Server-side state; the client keeps exact boxes.
+    /// </summary>
+    public void SetProxyMargin(EntityUid uid, float margin)
+    {
+        if (margin > 0f)
+            _proxyMargins[uid] = margin;
+        else
+            _proxyMargins.Remove(uid);
+    }
+
+    /// <summary>Lupine: how many entities have a margin of their own, for tests.</summary>
+    internal int ProxyMarginCount => _proxyMargins.Count;
+
+    /// <summary>Lupine: the fat-box margin for this entity's proxies.</summary>
+    private float ProxyMargin(EntityUid uid)
+    {
+        return _proxyMargins.Count > 0 && _proxyMargins.TryGetValue(uid, out var margin) ? margin : _broadphaseMargin;
+    }
+
+    private void OnProxyMarginEntityDeleted(Entity<MetaDataComponent> ent)
+    {
+        if (_proxyMargins.Count > 0)
+            _proxyMargins.Remove(ent.Owner);
     }
 
     private void OnBodyStartup(EntityUid uid, PhysicsComponent component, ComponentStartup args)
@@ -152,6 +190,8 @@ public sealed partial class EntityLookupSystem : EntitySystem
     {
         base.Shutdown();
         EntityManager.EntityInitialized -= OnEntityInit;
+        EntityManager.EntityDeleted -= OnProxyMarginEntityDeleted;
+        _proxyMargins.Clear();
         _transform.OnBeforeMoveEvent -= OnMove;
     }
 
@@ -492,6 +532,7 @@ public sealed partial class EntityLookupSystem : EntitySystem
         Transform broadphaseTransform)
     {
         var moveBuffer = _physics.MoveBuffer;
+        var margin = ProxyMargin(ent.Owner); // Lupine: per-entity fat boxes, see SetProxyMargin
 
         // Proxy IDs are local to the allocating tree. Ensure it's even the right one so release doesn't explode.
         // TODO: Remove this someday?
@@ -517,10 +558,10 @@ public sealed partial class EntityLookupSystem : EntitySystem
                 if (!proxy.AABB.Equals(bounds))
                 {
                     proxy.AABB = bounds;
-                    if (_broadphaseMargin > 0f && !proxy.ForceRequeue && Encloses(proxy.FatAABB, bounds))
+                    if (margin > 0f && !proxy.ForceRequeue && Encloses(proxy.FatAABB, bounds))
                         continue;
 
-                    proxy.FatAABB = bounds.Enlarged(_broadphaseMargin);
+                    proxy.FatAABB = bounds.Enlarged(margin);
                     tree.MoveProxy(proxy.ProxyId, proxy.FatAABB);
                 }
 
@@ -538,7 +579,7 @@ public sealed partial class EntityLookupSystem : EntitySystem
         {
             var bounds = fixture.Shape.ComputeAABB(broadphaseTransform, i);
             var proxy = new FixtureProxy(ent.Owner, ent.Comp1, ent.Comp2, bounds, fixtureId, fixture, i);
-            proxy.FatAABB = bounds.Enlarged(_broadphaseMargin);
+            proxy.FatAABB = bounds.Enlarged(margin);
             proxy.ProxyId = tree.AddProxy(ref proxy);
             proxy.AABB = bounds;
             proxies[i] = proxy;
