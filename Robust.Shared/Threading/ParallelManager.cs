@@ -247,7 +247,8 @@ internal sealed partial class ParallelManager : IParallelManagerInternal
         if (_jobMetrics.TryGetValue(type, out var metrics))
             return metrics;
 
-        var name = type.Name;
+        // Nested job types often share a name (UpdatePlayerJob), so the declaring type is part of the label.
+        var name = type.DeclaringType is { } outer ? $"{outer.Name}.{type.Name}" : type.Name;
         metrics = new JobMetrics(
             CallerWaitHistogram.WithLabels(name),
             CallerBatchesCounter.WithLabels(name),
