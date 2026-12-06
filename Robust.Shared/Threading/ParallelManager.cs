@@ -1,6 +1,9 @@
 ﻿using System;
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Threading;
 using Microsoft.Extensions.ObjectPool;
+using Prometheus;
 using Robust.Shared.Configuration;
 using Robust.Shared.IoC;
 using Robust.Shared.Log;
@@ -98,6 +101,31 @@ internal sealed partial class ParallelManager : IParallelManagerInternal
     private readonly ObjectPool<ParallelTracker> _trackerPool =
         new DefaultObjectPool<ParallelTracker>(new DefaultPooledObjectPolicy<ParallelTracker>(), 1024);
 
+    // Lupine: blocking runs whose caller claims batches too, so it never waits behind other work in the pool.
+    private readonly ObjectPool<ClaimingRun> _claimPool =
+        new DefaultObjectPool<ClaimingRun>(new DefaultPooledObjectPolicy<ClaimingRun>(), 1024);
+
+    private static readonly Histogram CallerWaitHistogram = Metrics.CreateHistogram(
+        "robust_parallel_caller_wait",
+        "Seconds a blocking parallel job's caller waited for worker batches after it ran out of batches to claim",
+        new HistogramConfiguration
+        {
+            LabelNames = new[] { "job" },
+            Buckets = Histogram.ExponentialBuckets(0.000_01, 2, 14)
+        });
+
+    private static readonly Counter CallerBatchesCounter = Metrics.CreateCounter(
+        "robust_parallel_caller_batches_total",
+        "Batches of blocking parallel jobs that their calling thread ran itself",
+        new CounterConfiguration { LabelNames = new[] { "job" } });
+
+    private static readonly Counter BatchesCounter = Metrics.CreateCounter(
+        "robust_parallel_batches_total",
+        "Batches of blocking parallel jobs",
+        new CounterConfiguration { LabelNames = new[] { "job" } });
+
+    private readonly ConcurrentDictionary<Type, JobMetrics> _jobMetrics = new();
+
     public void Initialize()
     {
         _sawmill = _logs.GetSawmill("parallel");
@@ -186,10 +214,48 @@ internal sealed partial class ParallelManager : IParallelManagerInternal
             return;
         }
 
-        var tracker = InternalProcess(job, amount);
-        tracker.Event.WaitHandle.WaitOne();
-        _trackerPool.Return(tracker);
+        // Lupine: queued batches used to wait behind whatever was already in the pool, such as the async PVS send
+        // of the last tick, while this thread slept. Now the caller claims batches as well and only waits for the
+        // ones a worker has started.
+        var batchCount = (int) MathF.Ceiling(batches);
+        var helpers = Math.Min(batchCount - 1, Math.Max(1, Math.Min(ParallelProcessCount, Environment.ProcessorCount)));
+        var run = _claimPool.Get();
+        run.Start(_sawmill, job, amount, job.BatchSize, batchCount, helpers + 1, _claimPool);
+
+        for (var i = 0; i < helpers; i++)
+        {
+            ThreadPool.UnsafeQueueUserWorkItem(run, true);
+        }
+
+        var ran = run.RunBatches();
+        long waitStart = 0;
+        if (!run.Finished)
+        {
+            waitStart = Stopwatch.GetTimestamp();
+            run.Done.Wait();
+        }
+
+        var metrics = GetMetrics(job.GetType());
+        metrics.Batches.Inc(batchCount);
+        metrics.CallerBatches.Inc(ran);
+        metrics.Wait.Observe(waitStart == 0 ? 0 : Stopwatch.GetElapsedTime(waitStart).TotalSeconds);
+        run.Release();
     }
+
+    private JobMetrics GetMetrics(Type type)
+    {
+        if (_jobMetrics.TryGetValue(type, out var metrics))
+            return metrics;
+
+        var name = type.Name;
+        metrics = new JobMetrics(
+            CallerWaitHistogram.WithLabels(name),
+            CallerBatchesCounter.WithLabels(name),
+            BatchesCounter.WithLabels(name));
+        return _jobMetrics.GetOrAdd(type, metrics);
+    }
+
+    private sealed record JobMetrics(Histogram.Child Wait, Counter.Child CallerBatches, Counter.Child Batches);
 
     public void ProcessSerialNow(IParallelRangeRobustJob jobs, int amount)
     {
@@ -326,6 +392,95 @@ internal sealed partial class ParallelManager : IParallelManagerInternal
                 _tracker.Set();
                 _parentPool.Return(this);
             }
+        }
+    }
+
+    /// <summary>
+    /// Lupine: a blocking parallel run whose batches go to whichever thread claims them next, the caller included.
+    /// It is queued once per helper; a helper that starts after every batch is claimed exits at once. The run goes
+    /// back to its pool when the caller and every queued helper have let go of it.
+    /// </summary>
+    private sealed class ClaimingRun : IThreadPoolWorkItem
+    {
+        public readonly ManualResetEventSlim Done = new();
+
+        private ISawmill _sawmill = default!;
+        private IParallelRangeRobustJob _job = default!;
+        private ObjectPool<ClaimingRun> _pool = default!;
+        private int _amount;
+        private int _batchSize;
+        private int _batches;
+        private int _next;
+        private int _done;
+        private int _refs;
+
+        /// <summary>Whether every batch has finished.</summary>
+        public bool Finished => Volatile.Read(ref _done) >= _batches;
+
+        public void Start(
+            ISawmill sawmill,
+            IParallelRangeRobustJob job,
+            int amount,
+            int batchSize,
+            int batches,
+            int refs,
+            ObjectPool<ClaimingRun> pool)
+        {
+            _sawmill = sawmill;
+            _job = job;
+            _amount = amount;
+            _batchSize = batchSize;
+            _batches = batches;
+            _pool = pool;
+            _next = 0;
+            _done = 0;
+            _refs = refs;
+            Done.Reset();
+        }
+
+        /// <summary>Runs batches until none are left to claim, and returns how many this thread ran.</summary>
+        public int RunBatches()
+        {
+            var ran = 0;
+            while (true)
+            {
+                var index = Interlocked.Increment(ref _next) - 1;
+                if (index >= _batches)
+                    return ran;
+
+                var start = index * _batchSize;
+                var end = Math.Min(start + _batchSize, _amount);
+                try
+                {
+                    _job.ExecuteRange(start, end);
+                }
+                catch (Exception exc)
+                {
+                    _sawmill.Error($"Exception in ParallelManager: {exc}");
+                }
+                finally
+                {
+                    ran++;
+                    if (Interlocked.Increment(ref _done) == _batches)
+                        Done.Set();
+                }
+            }
+        }
+
+        public void Execute()
+        {
+            RunBatches();
+            Release();
+        }
+
+        /// <summary>Lets go of the run; the last holder returns it to the pool.</summary>
+        public void Release()
+        {
+            if (Interlocked.Decrement(ref _refs) != 0)
+                return;
+
+            _job = default!;
+            _pool.Return(this);
         }
     }
 
