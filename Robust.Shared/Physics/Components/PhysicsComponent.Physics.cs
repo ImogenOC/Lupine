@@ -74,7 +74,8 @@ public sealed partial class PhysicsComponent : Component, IComponentDelta
     public bool Awake;
 
     /// <summary>
-    /// Wolfgate: set when pausing put this awake body to sleep, so unpausing wakes it again. Not networked.
+    /// Wolfgate: set while a pause has parked this awake body outside the awake set; unpausing puts it back.
+    /// Not networked.
     /// </summary>
     [ViewVariables, Access(typeof(SharedPhysicsSystem))]
     public bool WakeOnUnpause;
