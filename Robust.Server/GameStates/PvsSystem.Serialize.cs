@@ -59,7 +59,10 @@ internal sealed partial class PvsSystem
     /// </summary>
     private void SerializeSessionState(PvsSession data)
     {
+        var timer = StartTimer(); // Lupine: session metrics
         var state = ComputeSessionState(data);
+        StopTimer(BuildSeconds, timer); // Lupine
+        RecordBuiltState(data); // Lupine
         InterlockedHelper.Min(ref _oldestAck, data.FromTick.Value);
         DebugTools.AssertEqual(data.StateStream, null);
 
@@ -67,8 +70,10 @@ internal sealed partial class PvsSystem
         // ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
         if (data.Session.Channel is not DummyChannel)
         {
+            timer = StartTimer(); // Lupine
             data.StateStream = RobustMemoryManager.GetMemoryStream();
             _serializer.SerializeDirect(data.StateStream, state);
+            StopTimer(SerializeSeconds, timer); // Lupine
         }
 
         RecordTrafficStats(state, data.StateStream); // Wolfgate: net stats

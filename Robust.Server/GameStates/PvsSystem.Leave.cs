@@ -48,6 +48,7 @@ internal sealed partial class PvsSystem
             return;
 
         var (toTick, lastSent) = session.LastSent.Value;
+        CountEntities(LeaveWalkedEntities, lastSent.Count); // Lupine: session metrics
 
         foreach (var intPtr in CollectionsMarshal.AsSpan(lastSent))
         {
@@ -112,7 +113,9 @@ internal sealed partial class PvsSystem
         {
             try
             {
+                var timer = _pvs.StartTimer(); // Lupine: session metrics
                 _pvs.ProcessLeavePvs(_pvs._sessions[index]);
+                StopTimer(LeaveSeconds, timer); // Lupine
             }
             catch (Exception e)
             {
