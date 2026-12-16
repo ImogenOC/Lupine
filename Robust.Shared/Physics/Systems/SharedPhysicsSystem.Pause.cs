@@ -1,10 +1,13 @@
+using System.Numerics;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Physics.Components;
 
 namespace Robust.Shared.Physics.Systems;
 
 // Wolfgate: a paused entity's body used to stay in AwakeBodies, walked by ClearForces, friction and CollideContacts
-// every tick for the whole pause. Pausing now puts an awake body to sleep and unpausing wakes it again.
+// every tick for the whole pause, though island building skips it. Pausing now parks an awake body: it leaves the awake
+// set but stays awake, so its velocity, the networked Awake flag and the sleep and wake events are untouched, and
+// unpausing puts it back. Bodies with IgnorePaused keep simulating while paused and are never parked.
 public abstract partial class SharedPhysicsSystem
 {
     /// <summary>See <see cref="CVars.PhysicsSleepPausedBodies"/>.</summary>
@@ -12,11 +15,11 @@ public abstract partial class SharedPhysicsSystem
 
     private void OnPhysicsPaused(EntityUid uid, PhysicsComponent body, ref EntityPausedEvent args)
     {
-        if (!_sleepPausedBodies || !body.Awake || body.BodyType == BodyType.Static)
+        if (!_sleepPausedBodies || body.IgnorePaused || !body.Awake || body.WakeOnUnpause)
             return;
 
-        body.WakeOnUnpause = true;
-        SetAwake((uid, body), false);
+        if (AwakeBodies.Remove((uid, body, Transform(uid))))
+            body.WakeOnUnpause = true;
     }
 
     private void OnPhysicsUnpaused(EntityUid uid, PhysicsComponent body, ref EntityUnpausedEvent args)
@@ -24,8 +27,22 @@ public abstract partial class SharedPhysicsSystem
         if (!body.WakeOnUnpause)
             return;
 
+        // SetAwake clears the flag when something puts a parked body to sleep, so this one is still awake.
         body.WakeOnUnpause = false;
-        if (body.BodyType != BodyType.Static)
-            SetAwake((uid, body), true);
+
+        // ClearForces clears a paused body's force every tick before it can act; drop what built up over the pause.
+        if (body.Force != Vector2.Zero)
+        {
+            body.Force = Vector2.Zero;
+            DirtyField(uid, body, nameof(PhysicsComponent.Force));
+        }
+
+        if (body.Torque != 0f)
+        {
+            body.Torque = 0f;
+            DirtyField(uid, body, nameof(PhysicsComponent.Torque));
+        }
+
+        AddAwakeBody((uid, body, Transform(uid)));
     }
 }
