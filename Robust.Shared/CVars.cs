@@ -396,6 +396,22 @@ namespace Robust.Shared
             CVarDef.Create("net.pvs_compress_level", 3, CVar.ARCHIVE);
 
         /// <summary>
+        /// Lupine: build a component's state once per tick and from-tick and give the same object to every player who
+        /// needs it, instead of calling its get-state handler once per player. Only components with auto-generated
+        /// states, or types server content opts in with PvsOverrideSystem.AllowSharedState, and never SessionSpecific
+        /// ones. Off until a test server has run it with <see cref="NetPvsShareStatesVerify"/>. Read once per tick.
+        /// </summary>
+        public static readonly CVarDef<bool> NetPvsShareStates =
+            CVarDef.Create("net.pvs_share_states", false, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: with <see cref="NetPvsShareStates"/> on, rebuild one in 32 shared states for the player receiving it
+        /// and compare serialised bytes. A mismatch logs one error and stops sharing that component type until restart.
+        /// </summary>
+        public static readonly CVarDef<bool> NetPvsShareStatesVerify =
+            CVarDef.Create("net.pvs_share_states_verify", false, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
         /// Log late input messages from clients.
         /// </summary>
         public static readonly CVarDef<bool> NetLogLateMsg =

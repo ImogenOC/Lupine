@@ -240,6 +240,7 @@ internal sealed partial class PvsSystem : EntitySystem
 
         // Construct & serialize the game state for each player (and update the replay).
         SerializeStates();
+        EndSharedStates(); // Lupine: shared component states
 
         foreach (var uid in _toDelete)
         {
