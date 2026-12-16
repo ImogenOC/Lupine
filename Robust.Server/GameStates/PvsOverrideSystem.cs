@@ -26,6 +26,17 @@ public sealed partial class PvsOverrideSystem : SharedPvsOverrideSystem
     internal Dictionary<ICommonSession, HashSet<EntityUid>> SessionForceSend = new();
 
     /// <summary>
+    /// Lupine: bumped on every change to a session's force-send set, so PVS rebuilds that session's cached copy only
+    /// then; see PvsSystem.SessionForceDelta.cs.
+    /// </summary>
+    internal readonly Dictionary<ICommonSession, int> SessionForceSendVersion = new();
+
+    private void BumpSessionForceSend(ICommonSession session)
+    {
+        SessionForceSendVersion[session] = SessionForceSendVersion.GetValueOrDefault(session) + 1;
+    }
+
+    /// <summary>
     /// Grids and maps sent like any other entity, through the chunks a viewer can see, instead of to every session.
     /// See <see cref="SetRangeLimited"/>.
     /// </summary>
@@ -105,6 +116,7 @@ public sealed partial class PvsOverrideSystem : SharedPvsOverrideSystem
 
         SessionOverrides.Remove(ev.Session);
         SessionForceSend.Remove(ev.Session);
+        SessionForceSendVersion.Remove(ev.Session); // Lupine
     }
 
     public override void Shutdown()
@@ -136,7 +148,11 @@ public sealed partial class PvsOverrideSystem : SharedPvsOverrideSystem
 
         foreach (var (session, set) in SessionForceSend)
         {
-            if (set.Remove(uid) && set.Count == 0)
+            if (!set.Remove(uid))
+                continue;
+
+            BumpSessionForceSend(session); // Lupine
+            if (set.Count == 0)
                 SessionForceSend.Remove(session);
         }
     }
@@ -221,8 +237,11 @@ public sealed partial class PvsOverrideSystem : SharedPvsOverrideSystem
     /// </remarks>
     public void AddForceSend(EntityUid uid, ICommonSession session)
     {
-        if (SessionForceSend.GetOrNew(session).Add(uid))
-            _hasOverride.Add(uid);
+        if (!SessionForceSend.GetOrNew(session).Add(uid))
+            return;
+
+        _hasOverride.Add(uid);
+        BumpSessionForceSend(session); // Lupine
     }
 
     /// <summary>
@@ -233,7 +252,11 @@ public sealed partial class PvsOverrideSystem : SharedPvsOverrideSystem
         if (!SessionForceSend.TryGetValue(session, out var overrides))
             return;
 
-        if (overrides.Remove(uid) && overrides.Count == 0)
+        if (!overrides.Remove(uid))
+            return;
+
+        BumpSessionForceSend(session); // Lupine
+        if (overrides.Count == 0)
             SessionForceSend.Remove(session);
 
         // Not bothering to clear _hasOverride, as we'd have to check all the other collections, and at that point we

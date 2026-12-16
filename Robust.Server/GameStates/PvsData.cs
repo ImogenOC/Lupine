@@ -200,6 +200,52 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     public GameTick ForceIncomplete;
 
     /// <summary>
+    /// Lupine: stopwatch ticks this session's state took to build and serialise last tick, so the next tick starts the
+    /// most expensive sessions first; see PvsSystem.MainThread.cs.
+    /// </summary>
+    public long SerializeCost;
+
+    /// <summary>
+    /// Lupine: scratch list for the grids near one of this session's viewers, so sessions can gather chunks in
+    /// parallel.
+    /// </summary>
+    public List<Entity<Robust.Shared.Map.Components.MapGridComponent>> GridScratch = new();
+
+    /// <summary>
+    /// Lupine: this session's own force-send entries and their ancestors, cached while
+    /// <see cref="ForceListVersion"/> and <see cref="ForceParentsVersion"/> match; see
+    /// PvsSystem.SessionForceDelta.cs.
+    /// </summary>
+    public readonly List<PvsChunk.ChunkEntity> ForceCache = new();
+
+    /// <summary>Lupine: uids in <see cref="ForceCache"/>.</summary>
+    public readonly HashSet<EntityUid> ForceCacheSet = new();
+
+    /// <summary>
+    /// Lupine: PVS indices of <see cref="ForceCache"/> while the session force delta is on. The leave job and the
+    /// eviction sweep skip them: the client keeps holding them though they aren't re-sent every tick.
+    /// </summary>
+    public readonly HashSet<PvsIndex> ForceHeld = new();
+
+    /// <summary>Lupine: tick each cached entry joined this session's list, kept for DirtyBufferSize ticks.</summary>
+    public readonly Dictionary<EntityUid, GameTick> ForceJoined = new();
+
+    /// <summary>
+    /// Lupine: entries of this session's list that aren't grids or maps. Their parents can change without
+    /// GridParentChanged, so they keep the stock walk every tick.
+    /// </summary>
+    public readonly List<EntityUid> ForceUncached = new();
+
+    /// <summary>Lupine: entries that left this session's list, sent once more so the leave job takes them.</summary>
+    public readonly List<EntityUid> ForceDropped = new();
+
+    /// <summary>Lupine: versions <see cref="ForceCache"/> was built from; -1 when never built.</summary>
+    public int ForceListVersion = -1;
+
+    /// <inheritdoc cref="ForceListVersion"/>
+    public int ForceParentsVersion = -1;
+
+    /// <summary>
     /// Clears all stored game state data. This should only be used after the game state has been serialized.
     /// </summary>
     public void ClearState()

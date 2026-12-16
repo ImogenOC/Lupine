@@ -86,7 +86,7 @@ internal sealed partial class PvsSystem
                 }
 
                 // Force-sent entities stay with the client; see SweepEvictions.
-                if (skipForceHeld && _forceHeld.Contains(meta.PvsData))
+                if (skipForceHeld && (_forceHeld.Contains(meta.PvsData) || IsSessionForceHeld(session, meta.PvsData)))
                     continue;
 
                 stack.Push(childXform);
@@ -165,7 +165,7 @@ internal sealed partial class PvsSystem
                 continue;
 
             // Force-sent entities are only re-sent when they change, so an old LastSeen is not "out of view".
-            if (_forceHeld.Contains(new PvsIndex(index)))
+            if (_forceHeld.Contains(new PvsIndex(index)) || IsSessionForceHeld(session, new PvsIndex(index)))
                 continue;
 
             session.Evicted.Add((meta.NetEntity, curTick));

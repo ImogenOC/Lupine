@@ -22,8 +22,16 @@ internal sealed partial class PvsSystem
     private void SerializeStates()
     {
         using var _ = Histogram.WithLabels("Serialize States").NewTimer();
-        var opts = new ParallelOptions {MaxDegreeOfParallelism = _parallelMgr.ParallelProcessCount};
         _oldestAck = GameTick.MaxValue.Value;
+
+        // Lupine: caller-runs loop, longest session first; see PvsSystem.MainThread.cs.
+        if (_claimSerialize)
+        {
+            SerializeStatesClaimed();
+            return;
+        }
+
+        var opts = new ParallelOptions {MaxDegreeOfParallelism = _parallelMgr.ParallelProcessCount};
         Parallel.For(-1, _sessions.Length, opts, SerializeState);
     }
 
