@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using Prometheus;
 using Robust.Shared;
+using Robust.Shared.Configuration;
+using Robust.Shared.GameObjects;
 using Robust.Shared.Threading;
 using Stopwatch = System.Diagnostics.Stopwatch;
 
