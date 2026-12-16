@@ -1613,6 +1613,14 @@ namespace Robust.Shared
             CVarDef.Create("physics.awake_contacts", true, CVar.ARCHIVE);
 
         /// <summary>
+        /// Lupine: seconds between samples of broadphase tree quality (robust_physics_tree_*). Each sample walks every
+        /// tree's nodes once on the main thread; robust_physics_tree_sample_seconds says how long that took. 0 turns it
+        /// off.
+        /// </summary>
+        public static readonly CVarDef<float> PhysicsTreeMetricsInterval =
+            CVarDef.Create("physics.tree_metrics_interval", 30f, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
         /// Whether pausing an entity parks its awake body outside the solver's awake set and the contact scan until it
         /// is unpaused, so paused bodies cost nothing in the solver loops. The body stays awake with its velocity;
         /// IgnorePaused bodies are never parked. The name predates parking.
