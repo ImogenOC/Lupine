@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
 using System.Threading.Tasks;
 using Moq;
 using NUnit.Framework;
@@ -72,11 +73,13 @@ public sealed class TransferFallbackTest
         _manager.Initialize();
     }
 
-    private static Mock<INetChannel> NewChannel(NetUserId user)
+    private static Mock<INetChannel> NewChannel(NetUserId user, string? address = null)
     {
         var channel = new Mock<INetChannel>();
         channel.SetupGet(c => c.UserId).Returns(user);
         channel.SetupGet(c => c.IsConnected).Returns(true);
+        if (address != null)
+            channel.SetupGet(c => c.RemoteEndPoint).Returns(new IPEndPoint(IPAddress.Parse(address), 50000));
         return channel;
     }
 
@@ -145,6 +148,40 @@ public sealed class TransferFallbackTest
         Ack(channel.Object);
         await next.WaitAsync(TimeSpan.FromSeconds(5));
         await Task.CompletedTask;
+    }
+
+    /// <summary>Lupine: a failure is remembered for the address it happened on; another network gets the socket.</summary>
+    [Test]
+    public void AnotherAddressIsOfferedTheSocketAgain()
+    {
+        Setup(http: true, remember: true);
+        var user = new NetUserId(Guid.NewGuid());
+        var home = NewChannel(user, "203.0.113.10");
+
+        _ = _manager.ServerHandshake(home.Object);
+        _net.Raise(n => n.Disconnect += null, new NetDisconnectedArgs(home.Object, "Error in transfer socket"));
+
+        var vpn = NewChannel(user, "198.51.100.20");
+        _ = _manager.ServerHandshake(vpn.Object);
+        Assert.That(Inits().Last().HttpInfo, Is.Not.Null, "a join from another address should be offered the socket");
+        Assert.That(_manager.GetMode(user), Is.EqualTo(TransferChannelMode.WebSocket));
+    }
+
+    /// <summary>Lupine: the memory expires after transfer.http_fallback_remember_minutes.</summary>
+    [Test]
+    public async Task RememberingExpires()
+    {
+        Setup(http: true, remember: true);
+        _cfg.Setup(c => c.GetCVar(CVars.TransferHttpFallbackRememberMinutes)).Returns(0.001f); // 60 ms
+        var user = new NetUserId(Guid.NewGuid());
+        var channel = NewChannel(user, "203.0.113.10");
+
+        _ = _manager.ServerHandshake(channel.Object);
+        _net.Raise(n => n.Disconnect += null, new NetDisconnectedArgs(channel.Object, "Error in transfer socket"));
+
+        await Task.Delay(TimeSpan.FromMilliseconds(300));
+        _ = _manager.ServerHandshake(channel.Object);
+        Assert.That(Inits().Last().HttpInfo, Is.Not.Null, "an expired failure should be offered the socket again");
     }
 
     [Test]

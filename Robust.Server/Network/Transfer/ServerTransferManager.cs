@@ -25,10 +25,12 @@ internal sealed class ServerTransferManager : BaseTransferManager, ITransferMana
     private readonly Dictionary<NetUserId, Player> _onlinePlayers = new();
 
     /// <summary>
-    /// Wolfgate: players whose transfer socket failed to connect or dropped. They get the game connection straight away
-    /// on later joins, until the server restarts. Written from the socket threads, so locked.
+    /// Wolfgate: players whose transfer socket failed to connect or dropped, with the address it failed from and when to
+    /// forget it. They get the game connection straight away on later joins from that address until then. Lupine: this
+    /// was kept per player until restart, so one dropped socket left a player on the game connection for days, through
+    /// a VPN or another network too. Written from the socket threads, so locked.
     /// </summary>
-    private readonly HashSet<NetUserId> _httpFailed = new();
+    private readonly Dictionary<NetUserId, (IPAddress? Address, DateTime Until)> _httpFailed = new();
 
     internal ServerTransferManager(IConfigurationManager cfg, IStatusHost statusHost, IServerNetManager netManager, ILogManager logManager, ITaskManager taskManager)
         : base(logManager, NetMessageAccept.Server, taskManager)
@@ -134,7 +136,7 @@ internal sealed class ServerTransferManager : BaseTransferManager, ITransferMana
         var transferHttpEnabled = _cfg.GetCVar(CVars.TransferHttp);
 
         // Wolfgate: a player whose socket failed before gets the game connection straight away.
-        var knownBad = transferHttpEnabled && IsHttpFailed(channel.UserId);
+        var knownBad = transferHttpEnabled && IsHttpFailed(channel);
 
         if (!transferHttpEnabled || knownBad)
         {
@@ -187,7 +189,7 @@ internal sealed class ServerTransferManager : BaseTransferManager, ITransferMana
             throw new TaskCanceledException();
 
         Sawmill.Warning($"{channel}: transfer socket not reached in {timeout} s, falling back to the game connection");
-        MarkHttpFailed(channel.UserId);
+        MarkHttpFailed(channel);
         socket.Dispose();
 
         var fallback = NewLidgren(channel);
@@ -210,28 +212,41 @@ internal sealed class ServerTransferManager : BaseTransferManager, ITransferMana
         return _onlinePlayers.TryGetValue(user, out var player) ? player.Mode : TransferChannelMode.GameConnection;
     }
 
-    private bool IsHttpFailed(NetUserId user)
+    private bool IsHttpFailed(INetChannel channel)
     {
         if (!_cfg.GetCVar(CVars.TransferHttpFallbackRemember))
             return false;
 
         lock (_httpFailed)
         {
-            return _httpFailed.Contains(user);
+            if (!_httpFailed.TryGetValue(channel.UserId, out var entry))
+                return false;
+
+            // Lupine: expired, or joining from another network; offer the socket again.
+            if (DateTime.UtcNow >= entry.Until || !Equals(entry.Address, channel.RemoteEndPoint?.Address))
+            {
+                _httpFailed.Remove(channel.UserId);
+                return false;
+            }
+
+            return true;
         }
     }
 
-    private void MarkHttpFailed(NetUserId user)
+    private void MarkHttpFailed(INetChannel channel)
     {
+        var minutes = _cfg.GetCVar(CVars.TransferHttpFallbackRememberMinutes);
+        var until = minutes > 0 ? DateTime.UtcNow + TimeSpan.FromMinutes(minutes) : DateTime.MaxValue;
+
         lock (_httpFailed)
         {
-            _httpFailed.Add(user);
+            _httpFailed[channel.UserId] = (channel.RemoteEndPoint?.Address, until);
         }
     }
 
     internal override void TransferSocketLost(INetChannel channel)
     {
-        MarkHttpFailed(channel.UserId);
+        MarkHttpFailed(channel);
     }
 
     public event Action ClientHandshakeComplete
@@ -250,7 +265,7 @@ internal sealed class ServerTransferManager : BaseTransferManager, ITransferMana
         if (player.Mode == TransferChannelMode.WebSocket
             && e.Reason.Contains("transfer socket", StringComparison.OrdinalIgnoreCase))
         {
-            MarkHttpFailed(e.Channel.UserId);
+            MarkHttpFailed(e.Channel);
         }
 
         Sawmill.Debug("Cleaning up connection for channel {Player} that disconnected", e.Channel);
