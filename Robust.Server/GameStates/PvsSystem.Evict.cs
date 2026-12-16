@@ -19,7 +19,8 @@ namespace Robust.Server.GameStates;
 // never restored when they come back: the server sends only what changed since the client last acked them. An entity
 // that left view first is already marked and is safe. A range-limited root is the exception, as it is deleted the
 // tick after it leaves view, while the client is still working through its children's departures 75 a tick
-// (net.pvs_exit_budget). Its descendants are evicted with it (EvictRootDescendants).
+// (net.pvs_exit_budget). Its descendants are evicted with it (EvictRootDescendants). The sweep likewise evicts an
+// entity's whole held subtree at once, so no child is left to be sent while its parent is held back.
 internal sealed partial class PvsSystem
 {
     private readonly Stack<TransformComponent> _evictStack = new();
@@ -42,7 +43,7 @@ internal sealed partial class PvsSystem
             {
                 // A root deleted on the server takes its descendants with it through the global deletion list.
                 if (TryGetEntity(root, out var uid) && _xformQuery.TryGetComponent(uid, out var xform))
-                    evicted += EvictDescendants(session, xform, curTick);
+                    evicted += EvictDescendants(session, xform, curTick, _evictStack, skipForceHeld: false);
             }
 
             session.EvictedRoots.Clear();
@@ -52,13 +53,18 @@ internal sealed partial class PvsSystem
         }
     }
 
-    private int EvictDescendants(PvsSession session, TransformComponent root, GameTick tick)
+    /// <summary>
+    /// Evicts everything this client holds under <paramref name="root"/>. Reads transforms only and writes only the
+    /// session's own data, so a session thread can run it with its own stack.
+    /// </summary>
+    private int EvictDescendants(PvsSession session, TransformComponent root, GameTick tick,
+        Stack<TransformComponent> stack, bool skipForceHeld)
     {
         var evicted = 0;
-        _evictStack.Clear();
-        _evictStack.Push(root);
+        stack.Clear();
+        stack.Push(root);
 
-        while (_evictStack.TryPop(out var xform))
+        while (stack.TryPop(out var xform))
         {
             var children = xform.ChildEnumerator;
             while (children.MoveNext(out var child))
@@ -73,10 +79,17 @@ internal sealed partial class PvsSystem
                 if (meta.EntityLifeStage >= EntityLifeStage.Terminating)
                     continue;
 
-                _evictStack.Push(childXform);
-
                 if (meta.PvsData == PvsIndex.Invalid)
+                {
+                    stack.Push(childXform);
                     continue;
+                }
+
+                // Force-sent entities stay with the client; see SweepEvictions.
+                if (skipForceHeld && _forceHeld.Contains(meta.PvsData))
+                    continue;
+
+                stack.Push(childXform);
 
                 // Never sent to this client, or already evicted from it.
                 ref var data = ref session.DataMemory.GetRef(meta.PvsData.Index);
@@ -158,6 +171,16 @@ internal sealed partial class PvsSystem
             entry = new PvsData { Evicted = curTick };
             budget--;
             evicted++;
+
+            // Lupine: what the client holds under it goes too. Its children sit at unrelated slots, so one left behind
+            // could come back into view while this entity is still held back after the eviction: the client would
+            // attach it to an entity that the same state deletes, leave it in nullspace, and never be sent it again.
+            if (TryGetEntity(meta.NetEntity, out var uid) && _xformQuery.TryGetComponent(uid, out var xform))
+            {
+                var descendants = EvictDescendants(session, xform, curTick, session.EvictStack, skipForceHeld: true);
+                budget -= descendants;
+                evicted += descendants;
+            }
         }
 
         session.EvictionCursor = cursor;
