@@ -315,7 +315,11 @@ public abstract partial class SharedPhysicsSystem
 
         // Box2d recommends clearing (if you are) during fixed updates rather than variable if you are using it
         if (_autoClearForces)
+        {
+            var phase = PhaseStart(); // Lupine: physics phase metrics
             ClearForces();
+            PhaseEnd(ClearForcesSeconds, phase); // Lupine
+        }
 
         _invDt0 = invDt;
     }
@@ -344,22 +348,30 @@ public abstract partial class SharedPhysicsSystem
     private void Solve(float frameTime, float dtRatio, float invDt, bool prediction)
     {
         _islands.Clear();
+        AwakeBodyGauge.Set(AwakeBodies.Count); // Lupine: physics phase metrics
+        var phase = PhaseStart(); // Lupine
         using (_prof.Group("Build Islands"))
         {
             BuildIslands(prediction);
         }
+        PhaseEnd(BuildIslandsSeconds, phase); // Lupine
+        IslandGauge.Set(_islands.Count); // Lupine
 
+        phase = PhaseStart(); // Lupine
         using (_prof.Group("Solve Islands"))
         {
             SolveIslands(frameTime, dtRatio, invDt, prediction);
         }
+        PhaseEnd(SolveIslandsSeconds, phase); // Lupine
 
+        phase = PhaseStart(); // Lupine
         foreach (var island in _islands)
         {
             ReturnIsland(island);
         }
 
         Cleanup(frameTime);
+        PhaseEnd(CleanupSeconds, phase); // Lupine
     }
 
     private void BuildIslands(bool prediction)
