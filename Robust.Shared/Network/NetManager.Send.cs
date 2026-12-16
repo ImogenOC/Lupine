@@ -3,11 +3,23 @@ using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using Lidgren.Network;
+using Prometheus; // Lupine: encryption channel waits
+using Stopwatch = System.Diagnostics.Stopwatch; // Lupine
 
 namespace Robust.Shared.Network;
 
 public sealed partial class NetManager
 {
+    // Lupine: an ordered send whose player's encryption channel is full (net.encryption_thread_channel_size) blocks the
+    // sending thread, usually the main thread, until the channel's reader gets a thread-pool thread. These count it.
+    private static readonly Counter EncryptChannelWaits = Metrics.CreateCounter(
+        "robust_net_encrypt_channel_waits_total",
+        "Ordered sends that waited because a player's encryption channel was full");
+
+    private static readonly Counter EncryptChannelWaitSeconds = Metrics.CreateCounter(
+        "robust_net_encrypt_channel_wait_seconds_total",
+        "Time the sending thread spent waiting on a full encryption channel");
+
     // Encryption is relatively expensive, so we want to not do it on the main thread.
     // We can't *just* thread pool everything though, because most messages still require strict ordering guarantees.
     // For this reason, we create an "encryption channel" per player and use that to do encryption of ordered messages.
@@ -100,7 +112,12 @@ public sealed partial class NetManager
             {
                 var task = encryptionChannel.WriteAsync(item);
                 if (!task.IsCompletedSuccessfully)
+                {
+                    var waitStart = Stopwatch.GetTimestamp(); // Lupine: encryption channel waits
                     task.AsTask().Wait();
+                    EncryptChannelWaits.Inc(); // Lupine
+                    EncryptChannelWaitSeconds.Inc(Stopwatch.GetElapsedTime(waitStart).TotalSeconds); // Lupine
+                }
             }
             else
             {

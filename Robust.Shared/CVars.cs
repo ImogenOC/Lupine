@@ -352,6 +352,22 @@ namespace Robust.Shared
             CVarDef.Create("net.force_ack_threshold", 60, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
+        /// Lupine: disconnect a client, asking it to reconnect, once it has requested a full state from the same tick
+        /// more than this many times in a row. A stock client that holds a full state it can't apply re-requests that
+        /// tick every 10 seconds indefinitely while its game stays frozen. 0 turns this off.
+        /// </summary>
+        public static readonly CVarDef<int> NetPvsFullStateRepeatLimit =
+            CVarDef.Create("net.pvs_full_state_repeat_limit", 12, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: seconds that must pass before another request from the same tick counts towards
+        /// <see cref="NetPvsFullStateRepeatLimit"/>. A client that hits several broken entities in one state sends a burst
+        /// of requests from one tick; a stuck one repeats every 10 seconds.
+        /// </summary>
+        public static readonly CVarDef<float> NetPvsFullStateRepeatInterval =
+            CVarDef.Create("net.pvs_full_state_repeat_interval", 5f, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
         /// This limits the number of new entities that can be sent to a client in a single game state. This exists to
         /// avoid stuttering on the client when it has to spawn a bunch of entities in a single tick. If ever entity
         /// spawning isn't hot garbage, this can be increased.
@@ -568,11 +584,18 @@ namespace Robust.Shared
             CVarDef.Create("transfer.http_fallback_seconds", 8f, CVar.SERVERONLY);
 
         /// <summary>
-        /// Whether a player whose transfer socket failed or dropped gets the game connection straight away on later joins,
-        /// until the server restarts.
+        /// Whether a player whose transfer socket failed or dropped gets the game connection straight away on later joins
+        /// from the same address, for <see cref="TransferHttpFallbackRememberMinutes"/>.
         /// </summary>
         public static readonly CVarDef<bool> TransferHttpFallbackRemember =
             CVarDef.Create("transfer.http_fallback_remember", true, CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: how long a failed transfer socket is remembered, in minutes. Afterwards, or from another address,
+        /// the player is offered the socket again. 0 remembers until the server restarts.
+        /// </summary>
+        public static readonly CVarDef<float> TransferHttpFallbackRememberMinutes =
+            CVarDef.Create("transfer.http_fallback_remember_minutes", 30f, CVar.SERVERONLY);
 
         /// <summary>
         /// Artificially delay transfer operations to simulate slow network. Debug option.
