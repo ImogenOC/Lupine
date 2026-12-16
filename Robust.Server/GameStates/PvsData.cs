@@ -90,6 +90,18 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     public TimeSpan FullStateRequestCooldownEnd;
 
     /// <summary>
+    /// Lupine: the tick of this client's last full-state request and how many times in a row it asked for that same
+    /// tick. A stock client stuck on a full state it can't apply repeats it every 10 seconds indefinitely.
+    /// </summary>
+    public GameTick FullStateRequestTick;
+
+    /// <inheritdoc cref="FullStateRequestTick"/>
+    public int FullStateRequestRepeats;
+
+    /// <summary>Lupine: real time of the last request counted in <see cref="FullStateRequestRepeats"/>.</summary>
+    public TimeSpan FullStateRequestCounted;
+
+    /// <summary>
     /// List of entity states to send to the client.
     /// </summary>
     public readonly List<EntityState> States = new();
