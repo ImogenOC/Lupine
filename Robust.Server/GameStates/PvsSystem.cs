@@ -151,6 +151,7 @@ internal sealed partial class PvsSystem : EntitySystem
         _sendJob = new PvsSendJob(this);
         _leaveJob = new PvsLeaveJob(this);
         _chunkJob = new PvsChunkJob(this);
+        InitializeMainThread(); // Lupine: main-thread scheduling, PvsSystem.MainThread.cs
         _ackJob = new PvsAckJob(this);
 
         _eyeQuery = GetEntityQuery<EyeComponent>();
@@ -498,17 +499,26 @@ internal sealed partial class PvsSystem : EntitySystem
             ProcessVisibleChunks();
         }
 
-        ackJob?.WaitOne();
+        // Lupine: timed, as it is when net.pvs_async is off.
+        if (ackJob != null)
+        {
+            using var ackWait = Histogram.WithLabels("Ack Wait").NewTimer();
+            ackJob.WaitOne();
+        }
     }
 
     internal void ProcessDisconnections()
     {
-        WaitSendTask();
-        WaitLeaveTask();
+        // Lupine: the wait for last tick's send, leave and deletion jobs, untimed before.
+        using (Histogram.WithLabels("Wait Previous Jobs").NewTimer())
+        {
+            WaitSendTask();
+            WaitLeaveTask();
 
-        // Lupine: the deletions job walks every session's data; freeing a leaving session's memory, or adding a new
-        // session (CacheSessionData, next), while it runs read freed memory and crashed the process.
-        WaitDeletionTask();
+            // Lupine: the deletions job walks every session's data; freeing a leaving session's memory, or adding a
+            // new session (CacheSessionData, next), while it runs read freed memory and crashed the process.
+            WaitDeletionTask();
+        }
 
         foreach (var session in _disconnected)
         {

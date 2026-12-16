@@ -200,6 +200,18 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     public GameTick ForceIncomplete;
 
     /// <summary>
+    /// Lupine: stopwatch ticks this session's state took to build and serialise last tick, so the next tick starts the
+    /// most expensive sessions first; see PvsSystem.MainThread.cs.
+    /// </summary>
+    public long SerializeCost;
+
+    /// <summary>
+    /// Lupine: scratch list for the grids near one of this session's viewers, so sessions can gather chunks in
+    /// parallel.
+    /// </summary>
+    public List<Entity<Robust.Shared.Map.Components.MapGridComponent>> GridScratch = new();
+
+    /// <summary>
     /// Clears all stored game state data. This should only be used after the game state has been serialized.
     /// </summary>
     public void ClearState()
