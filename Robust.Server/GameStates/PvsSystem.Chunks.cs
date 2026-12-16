@@ -495,6 +495,8 @@ internal sealed partial class PvsSystem
 
     internal void GridParentChanged(Entity<TransformComponent, MetaDataComponent> grid)
     {
+        _forceParentsVersion++; // Lupine: cached session force-send ancestors may change; PvsSystem.SessionForceDelta.cs
+
         if (!_chunkSets.TryGetValue(grid.Owner, out var locations))
         {
             DebugTools.Assert(_chunks.Values.All(x => x.Root.Owner != grid.Owner));

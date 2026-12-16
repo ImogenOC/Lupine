@@ -45,6 +45,7 @@ internal sealed partial class PvsSystem
         Subs.CVar(_configManager, CVars.NetPvsClaimSerialize, v => _claimSerialize = v, true);
         Subs.CVar(_configManager, CVars.NetPvsParallelGather, v => _parallelGather = v, true);
         Subs.CVar(_configManager, CVars.NetPvsChunkCallerRuns, v => _chunkCallerRuns = v, true);
+        Subs.CVar(_configManager, CVars.NetPvsSessionForceDelta, OnSessionForceDeltaChanged, true);
     }
 
     /// <summary>

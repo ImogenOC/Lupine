@@ -339,6 +339,14 @@ namespace Robust.Shared
             CVarDef.Create("net.pvs_chunk_caller_runs", true, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
+        /// Lupine: <see cref="NetPvsForceDelta"/> for per-session force-send lists of grids and maps: a session whose
+        /// acked state covers its whole list only gets the entries modified or added since. Needs net.pvs_force_delta.
+        /// Off until a test server has run it: a missed hold would delete a grid on the client.
+        /// </summary>
+        public static readonly CVarDef<bool> NetPvsSessionForceDelta =
+            CVarDef.Create("net.pvs_session_force_delta", false, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
         /// Most entities one sweep evicts from a client, so the client never deletes a large batch in one frame.
         /// </summary>
         public static readonly CVarDef<int> NetPvsEvictBudget =
