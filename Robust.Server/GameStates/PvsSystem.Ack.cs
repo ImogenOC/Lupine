@@ -135,6 +135,7 @@ internal sealed partial class PvsSystem
             // so discard it unless they happen to be equal.
             if (overflowTick != ackedTick)
             {
+                CountMissedAck(); // Lupine: session metrics
                 _entDataListPool.Return(overflowEnts);
                 DebugTools.Assert(!session.PreviouslySent.Values.Contains(overflowEnts));
                 return;

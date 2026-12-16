@@ -6,13 +6,14 @@ namespace Robust.Server.GameStates;
 
 // Lupine: per-session PVS costs, timed on whichever thread does the work. robust_game_state_update_usage times the ack,
 // leave and send jobs only with net.pvs_async off, and times session builds as wall time across workers; these
-// counters add up CPU time per phase, so a rate divided by the player count is the cost per player. Entity counts by
-// kind give the slope of each phase against what it walks, and the ack lag shows how stale each client's acks are.
+// counters add up thread time per phase (a stopwatch on the worker, so preemption and lock waits count), and a rate
+// divided by the player count is the cost per player. Entity counts by kind give the slope of each phase against what
+// it walks. The ack lag is how far each state's base tick trails, which a reliable send also advances.
 internal sealed partial class PvsSystem
 {
     private static readonly Counter SessionSeconds = Metrics.CreateCounter(
         "robust_pvs_session_seconds_total",
-        "CPU time spent on PVS work for single sessions, by phase",
+        "Thread time spent on PVS work for single sessions, by phase",
         new CounterConfiguration { LabelNames = new[] { "phase" } });
 
     private static readonly Counter SessionEntities = Metrics.CreateCounter(
@@ -22,8 +23,9 @@ internal sealed partial class PvsSystem
 
     private static readonly Histogram AckLag = Metrics.CreateHistogram(
         "robust_pvs_ack_lag_ticks",
-        "Ticks between the state being built and the last state its client acked, per session per tick",
-        new HistogramConfiguration { Buckets = Histogram.LinearBuckets(1, 1, 30) });
+        "Ticks between the state being built and its base tick (the last ack or reliable send), per session per tick",
+        // Up to net.force_ack_threshold's default of 60, past which states go reliably.
+        new HistogramConfiguration { Buckets = Histogram.LinearBuckets(1, 1, 60) });
 
     private static readonly Counter AckMissed = Metrics.CreateCounter(
         "robust_pvs_ack_missed_total",
@@ -74,8 +76,13 @@ internal sealed partial class PvsSystem
 
         StateEntities.Inc(session.States.Count);
         DeletionEntities.Inc(session.Deletions.Count);
-        EnteringEntities.Inc(session.Budget.EnterCount);
-        NewEntities.Inc(session.Budget.NewCount);
+
+        // The budget is only reset and counted on the culled path.
+        if (CullingEnabled && !session.DisableCulling)
+        {
+            EnteringEntities.Inc(session.Budget.EnterCount);
+            NewEntities.Inc(session.Budget.NewCount);
+        }
 
         if (session.FromTick == GameTick.Zero)
             FullStates.Inc();
