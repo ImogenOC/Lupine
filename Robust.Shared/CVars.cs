@@ -311,9 +311,9 @@ namespace Robust.Shared
             CVarDef.Create("net.pvs_force_delta", false, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
-        /// Lupine: per-session PVS metrics (robust_pvs_session_*, robust_pvs_ack_*): CPU time by phase on whichever
-        /// thread runs it, async jobs included, entity counts, and how far each client's acks trail. Costs two clock
-        /// reads per session per phase.
+        /// Lupine: per-session PVS metrics (robust_pvs_session_*, robust_pvs_ack_*): thread time by phase on whichever
+        /// thread runs it, async jobs included, entity counts, and how far each state's base tick trails. Costs two
+        /// clock reads per session per phase.
         /// </summary>
         public static readonly CVarDef<bool> NetPvsSessionMetrics =
             CVarDef.Create("net.pvs_session_metrics", true, CVar.ARCHIVE | CVar.SERVERONLY);
