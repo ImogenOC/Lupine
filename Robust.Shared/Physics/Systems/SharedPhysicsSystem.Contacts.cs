@@ -108,6 +108,10 @@ public abstract partial class SharedPhysicsSystem
      * change (RecursiveMapUpdate) or a refilter (FlagFilter). So a parked contact is exactly one the upstream scan
      * would have skipped. _activeContacts stays in creation order (Seq) and woken contacts are merged back in by Seq,
      * so the scan visits contacts in the order upstream did.
+     *
+     * One exception: a body parked by a pause (WakeOnUnpause) counts as inactive, though upstream would scan its
+     * contacts. Paused bodies aren't simulated, so the result only differs for a paused entity moved by hand, whose
+     * touching state updates when it is unpaused (OnPhysicsUnpaused wakes its contacts).
      */
 
     /// <summary>
@@ -532,8 +536,9 @@ public abstract partial class SharedPhysicsSystem
                 contact.Flags &= ~ContactFlags.Filter;
             }
 
-            bool activeA = bodyA.Awake && bodyA.BodyType != BodyType.Static;
-            bool activeB = bodyB.Awake && bodyB.BodyType != BodyType.Static;
+            // Lupine: a body parked by a pause (WakeOnUnpause) is awake but not simulated; unpausing wakes its contacts.
+            bool activeA = bodyA.Awake && !bodyA.WakeOnUnpause && bodyA.BodyType != BodyType.Static;
+            bool activeB = bodyB.Awake && !bodyB.WakeOnUnpause && bodyB.BodyType != BodyType.Static;
 
             // At least one body must be awake and it must be dynamic or kinematic.
             if (activeA == false && activeB == false)

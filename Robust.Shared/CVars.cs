@@ -1582,8 +1582,9 @@ namespace Robust.Shared
             CVarDef.Create("physics.awake_contacts", true, CVar.ARCHIVE);
 
         /// <summary>
-        /// Whether pausing an entity puts its awake body to sleep until it is unpaused, so paused bodies cost
-        /// nothing in the solver loops.
+        /// Whether pausing an entity parks its awake body outside the solver's awake set and the contact scan until it
+        /// is unpaused, so paused bodies cost nothing in the solver loops. The body stays awake with its velocity;
+        /// IgnorePaused bodies are never parked. The name predates parking.
         /// </summary>
         public static readonly CVarDef<bool> PhysicsSleepPausedBodies =
             CVarDef.Create("physics.sleep_paused_bodies", true, CVar.ARCHIVE);

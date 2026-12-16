@@ -177,6 +177,11 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     public int EvictionCursor;
 
     /// <summary>
+    /// Scratch stack for evicting a swept entity's descendants with it. The sweep runs on this session's thread.
+    /// </summary>
+    public readonly Stack<TransformComponent> EvictStack = new();
+
+    /// <summary>
     /// Last tick whose state left out a force-sent entity. Until the client acks a later state it may not hold the
     /// whole force-send list, so it takes the full walk; see PvsSystem.ForceDelta.cs.
     /// </summary>
