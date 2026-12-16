@@ -274,6 +274,10 @@ internal sealed partial class PvsSystem : EntitySystem
         if (!PlayerData.TryGetValue(session, out var pvsSession))
             return;
 
+        // Lupine: a client stuck on a full state it can't apply asks for the same tick forever; send it to reconnect.
+        if (IsStuckOnFullState(session, pvsSession, tick))
+            return;
+
         // A full state rebuild is expensive and the request is sent reliably.
         // Coalesce requests while one is pending and rate limit subsequent ones.
         var realTime = _gameTiming.RealTime;

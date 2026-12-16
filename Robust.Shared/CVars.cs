@@ -352,6 +352,22 @@ namespace Robust.Shared
             CVarDef.Create("net.force_ack_threshold", 60, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
+        /// Lupine: disconnect a client, asking it to reconnect, once it has requested a full state from the same tick
+        /// more than this many times in a row. A stock client that holds a full state it can't apply re-requests that
+        /// tick every 10 seconds indefinitely while its game stays frozen. 0 turns this off.
+        /// </summary>
+        public static readonly CVarDef<int> NetPvsFullStateRepeatLimit =
+            CVarDef.Create("net.pvs_full_state_repeat_limit", 12, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: seconds that must pass before another request from the same tick counts towards
+        /// <see cref="NetPvsFullStateRepeatLimit"/>. A client that hits several broken entities in one state sends a burst
+        /// of requests from one tick; a stuck one repeats every 10 seconds.
+        /// </summary>
+        public static readonly CVarDef<float> NetPvsFullStateRepeatInterval =
+            CVarDef.Create("net.pvs_full_state_repeat_interval", 5f, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
         /// This limits the number of new entities that can be sent to a client in a single game state. This exists to
         /// avoid stuttering on the client when it has to spawn a bunch of entities in a single tick. If ever entity
         /// spawning isn't hot garbage, this can be increased.
