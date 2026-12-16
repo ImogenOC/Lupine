@@ -55,9 +55,11 @@ internal sealed partial class PvsSystem
 
     private void UpdateCleanChunks()
     {
+        // Lupine: clean chunks come in discovery order, mostly grouped by grid, so reuse the last root's transform.
+        (EntityUid Root, TransformComponent? Xform) last = default;
         foreach (var chunk in CollectionsMarshal.AsSpan(_cleanChunks))
         {
-            UpdateChunkPosition(chunk);
+            UpdateChunkPosition(chunk, ref last);
         }
     }
 
@@ -65,6 +67,16 @@ internal sealed partial class PvsSystem
     /// Update a chunk's world position. This is used to prioritize sending chunks that a closer to players.
     /// </summary>
     private void UpdateChunkPosition(PvsChunk chunk)
+    {
+        (EntityUid Root, TransformComponent? Xform) last = default;
+        UpdateChunkPosition(chunk, ref last);
+    }
+
+    /// <summary>
+    /// Lupine: <see cref="UpdateChunkPosition(PvsChunk)"/>, reusing <paramref name="last"/>'s transform when it is
+    /// this chunk's root.
+    /// </summary>
+    private void UpdateChunkPosition(PvsChunk chunk, ref (EntityUid Root, TransformComponent? Xform) last)
     {
         if (chunk.Root.Comp == null
             || chunk.Map.Comp == null
@@ -75,7 +87,8 @@ internal sealed partial class PvsSystem
             return;
         }
 
-        var xform = Transform(chunk.Root);
+        var xform = last.Xform != null && last.Root == chunk.Root.Owner ? last.Xform : Transform(chunk.Root);
+        last = (chunk.Root.Owner, xform); // Lupine
         DebugTools.AssertEqual(chunk.Map.Owner, xform.MapUid);
         chunk.InvWorldMatrix = xform.InvLocalMatrix;
         var worldPos = Vector2.Transform(chunk.Centre, xform.LocalMatrix);
@@ -93,6 +106,14 @@ internal sealed partial class PvsSystem
         DebugTools.Assert(!_chunks.Values.Any(x=> x.UpdateQueued));
         _dirtyChunks.Clear();
         _cleanChunks.Clear();
+
+        // Lupine: sessions gather their chunks in parallel, then a serial merge queues them; see PvsSystem.MainThread.cs.
+        if (_parallelGather)
+        {
+            GatherVisibleChunksParallel();
+            return;
+        }
+
         foreach (var session in _sessions)
         {
             session.Chunks.Clear();
@@ -111,8 +132,10 @@ internal sealed partial class PvsSystem
     /// <summary>
     /// Get the chunks visible to a single entity and add them to a player's set of visible chunks.
     /// </summary>
+    /// <param name="grids">Lupine: scratch list for nearby grids; a session's own when sessions run in parallel.</param>
+    /// <param name="queue">Lupine: false when gathering in parallel; the chunks are queued in a serial merge.</param>
     private void GetVisibleChunks(Entity<TransformComponent, EyeComponent?> eye,
-        HashSet<PvsChunk> chunks)
+        HashSet<PvsChunk> chunks, List<Entity<MapGridComponent>>? grids = null, bool queue = true)
     {
         var (viewPos, range, mapUid) = CalcViewBounds(eye);
         if (mapUid is not {} map)
@@ -122,15 +145,16 @@ internal sealed partial class PvsSystem
         while (mapChunkEnumerator.MoveNext(out var chunkIndices))
         {
             var loc = new PvsChunkLocation(map, chunkIndices.Value);
-            AddVisibleChunk(loc, chunks);
+            AddVisibleChunk(loc, chunks, queue);
         }
 
-        _grids.Clear();
+        var gridList = grids ?? _grids; // Lupine
+        gridList.Clear();
         var rangeVec = new Vector2(range, range);
         var box = new Box2(viewPos - rangeVec, viewPos + rangeVec);
-        _maps.FindGridsIntersecting(map, box, ref _grids, approx: true, includeMap: false);
+        _maps.FindGridsIntersecting(map, box, ref gridList, approx: true, includeMap: false);
 
-        foreach (var (grid, _) in _grids)
+        foreach (var (grid, _) in gridList)
         {
             if (!_chunkSets.TryGetValue(grid, out var gridChunks) || gridChunks.Count == 0)
                 continue;
@@ -146,7 +170,7 @@ internal sealed partial class PvsSystem
                 {
                     if (loc.Indices.X >= min.X && loc.Indices.X <= max.X
                         && loc.Indices.Y >= min.Y && loc.Indices.Y <= max.Y)
-                        AddVisibleChunk(loc, chunks);
+                        AddVisibleChunk(loc, chunks, queue);
                 }
 
                 continue;
@@ -155,7 +179,7 @@ internal sealed partial class PvsSystem
             var gridChunkEnumerator = new ChunkIndicesEnumerator(localPos, range, ChunkSize);
             while (gridChunkEnumerator.MoveNext(out var gridChunkIndices))
             {
-                AddVisibleChunk(new PvsChunkLocation(grid, gridChunkIndices.Value), chunks);
+                AddVisibleChunk(new PvsChunkLocation(grid, gridChunkIndices.Value), chunks, queue);
             }
         }
     }
@@ -163,12 +187,21 @@ internal sealed partial class PvsSystem
     /// <summary>
     /// Add a chunk, if it exists, to a player's set of visible chunks, and queue it for this tick's update.
     /// </summary>
-    private void AddVisibleChunk(PvsChunkLocation location, HashSet<PvsChunk> chunks)
+    private void AddVisibleChunk(PvsChunkLocation location, HashSet<PvsChunk> chunks, bool queue = true)
     {
         if (!_chunks.TryGetValue(location, out var chunk))
             return;
 
         chunks.Add(chunk);
+        if (!queue) // Lupine: parallel gathering queues in the serial merge.
+            return;
+
+        QueueChunkUpdate(chunk);
+    }
+
+    /// <summary>Queue a visible chunk for this tick's update, once.</summary>
+    private void QueueChunkUpdate(PvsChunk chunk)
+    {
         if (chunk.UpdateQueued)
             return;
 
@@ -234,6 +267,16 @@ internal sealed partial class PvsSystem
     private void ProcessVisibleChunks()
     {
         using var _= Histogram.WithLabels("Update Chunks & Overrides").NewTimer();
+
+        // Lupine: the queued job waited behind the ack batches while this thread idled; see PvsSystem.MainThread.cs.
+        if (_chunkCallerRuns)
+        {
+            UpdateCleanChunks();
+            CacheGlobalOverrides();
+            _parallelMgr.ProcessNow(_chunkJob, _chunkJob.Count);
+            return;
+        }
+
         var task = _parallelMgr.Process(_chunkJob, _chunkJob.Count);
 
         UpdateCleanChunks();

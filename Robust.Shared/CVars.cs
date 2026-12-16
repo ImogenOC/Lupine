@@ -319,6 +319,26 @@ namespace Robust.Shared
             CVarDef.Create("net.pvs_session_metrics", true, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
+        /// Lupine: build and serialise session states through ParallelManager's caller-runs loop, most expensive session
+        /// first, instead of Parallel.For. Same states; shorter wait on the game thread.
+        /// </summary>
+        public static readonly CVarDef<bool> NetPvsClaimSerialize =
+            CVarDef.Create("net.pvs_claim_serialize", true, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: gather each session's visible chunks on workers, then queue them in a serial merge. Same chunks.
+        /// </summary>
+        public static readonly CVarDef<bool> NetPvsParallelGather =
+            CVarDef.Create("net.pvs_parallel_gather", true, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: run the dirty-chunk update through the caller-runs loop after the serial chunk and override work,
+        /// instead of queueing it behind the ack job while the game thread waits.
+        /// </summary>
+        public static readonly CVarDef<bool> NetPvsChunkCallerRuns =
+            CVarDef.Create("net.pvs_chunk_caller_runs", true, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
         /// Most entities one sweep evicts from a client, so the client never deletes a large batch in one frame.
         /// </summary>
         public static readonly CVarDef<int> NetPvsEvictBudget =
