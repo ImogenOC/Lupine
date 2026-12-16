@@ -576,11 +576,18 @@ namespace Robust.Shared
             CVarDef.Create("transfer.http_fallback_seconds", 8f, CVar.SERVERONLY);
 
         /// <summary>
-        /// Whether a player whose transfer socket failed or dropped gets the game connection straight away on later joins,
-        /// until the server restarts.
+        /// Whether a player whose transfer socket failed or dropped gets the game connection straight away on later joins
+        /// from the same address, for <see cref="TransferHttpFallbackRememberMinutes"/>.
         /// </summary>
         public static readonly CVarDef<bool> TransferHttpFallbackRemember =
             CVarDef.Create("transfer.http_fallback_remember", true, CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: how long a failed transfer socket is remembered, in minutes. Afterwards, or from another address,
+        /// the player is offered the socket again. 0 remembers until the server restarts.
+        /// </summary>
+        public static readonly CVarDef<float> TransferHttpFallbackRememberMinutes =
+            CVarDef.Create("transfer.http_fallback_remember_minutes", 30f, CVar.SERVERONLY);
 
         /// <summary>
         /// Artificially delay transfer operations to simulate slow network. Debug option.
