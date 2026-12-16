@@ -50,6 +50,7 @@ public sealed class NetTrafficStats
 
     /// <summary>Game states before compression, and the entity states and deletions in them.</summary>
     public readonly Tally RawStates = new();
+    // These two add a number of entities per game state, so their Bytes field holds that sum, not bytes.
     public readonly Tally EntityStates = new();
     public readonly Tally Deletions = new();
 
@@ -125,7 +126,7 @@ public sealed class NetTrafficStats
                       $"{_sampledTicks}/{_ticks} ticks broken down.");
         sb.AppendLine($"Sent {Kb(sent / seconds)}/s in all, {Kb(sent / seconds / Math.Max(1, players))}/s per player. " +
                       $"Game states {Kb(RawStates.Bytes / seconds)}/s before compression, " +
-                      $"{EntityStates.Count / seconds:0} entity states/s, {Deletions.Count / seconds:0} deletions/s.");
+                      $"{EntityStates.Bytes / seconds:0} entity states/s, {Deletions.Bytes / seconds:0} deletions/s.");
         Section("Messages and network events", Messages, 1);
         Section("Components in game states (uncompressed, estimated)", Components, scale);
         Section("Entity states by prototype (uncompressed, estimated)", Prototypes, scale);
