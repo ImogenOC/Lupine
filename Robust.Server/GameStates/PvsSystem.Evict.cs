@@ -91,9 +91,10 @@ internal sealed partial class PvsSystem
 
                 stack.Push(childXform);
 
-                // Never sent to this client, or already evicted from it.
+                // Never sent to this client, or already evicted from it. Or in the state being built: the sweep runs after
+                // the send set, so an entity just reparented under a stale parent is in view and stays.
                 ref var data = ref session.DataMemory.GetRef(meta.PvsData.Index);
-                if (data.LastSeen == GameTick.Zero)
+                if (data.LastSeen == GameTick.Zero || data.LastSeen == tick)
                     continue;
 
                 session.Evicted.Add((meta.NetEntity, tick));
@@ -123,7 +124,7 @@ internal sealed partial class PvsSystem
 
     /// <summary>
     /// Evicts entities this client has held out of view for longer than <see cref="CVars.NetPvsEvictSeconds"/>.
-    /// Runs on the session's own thread during state construction and only writes the session's own data.
+    /// Runs on the session's own thread once the state's send set is built, and only writes the session's own data.
     /// </summary>
     private void SweepEvictions(PvsSession session)
     {

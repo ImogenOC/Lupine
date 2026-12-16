@@ -42,10 +42,12 @@ internal sealed partial class PvsSystem
 
         if (CullingEnabled && !session.DisableCulling)
         {
+            GetEntityStates(session);
+
+            // Lupine: after the send set, so nothing sent this tick is stale, an entity reparented this tick under a
+            // long-unseen parent included.
             if (!session.RequestedFull)
                 SweepEvictions(session);
-
-            GetEntityStates(session);
         }
         else
             GetAllEntityStates(session);
