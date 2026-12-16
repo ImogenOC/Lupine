@@ -25,12 +25,13 @@ internal sealed class ServerTransferManager : BaseTransferManager, ITransferMana
     private readonly Dictionary<NetUserId, Player> _onlinePlayers = new();
 
     /// <summary>
-    /// Wolfgate: players whose transfer socket failed to connect or dropped, with the address it failed from and when to
-    /// forget it. They get the game connection straight away on later joins from that address until then. Lupine: this
-    /// was kept per player until restart, so one dropped socket left a player on the game connection for days, through
-    /// a VPN or another network too. Written from the socket threads, so locked.
+    /// Wolfgate: when to forget each player and address whose transfer socket failed to connect or dropped. Joins from
+    /// that address get the game connection straight away until then; each address of a player is kept on its own, so
+    /// joining from another one doesn't drop it. Lupine: this was kept per player until restart, so one dropped socket
+    /// left a player on the game connection for days, through a VPN or another network too. Written from the socket
+    /// threads, so locked.
     /// </summary>
-    private readonly Dictionary<NetUserId, (IPAddress? Address, DateTime Until)> _httpFailed = new();
+    private readonly Dictionary<(NetUserId User, IPAddress? Address), DateTime> _httpFailed = new();
 
     internal ServerTransferManager(IConfigurationManager cfg, IStatusHost statusHost, IServerNetManager netManager, ILogManager logManager, ITaskManager taskManager)
         : base(logManager, NetMessageAccept.Server, taskManager)
@@ -217,15 +218,16 @@ internal sealed class ServerTransferManager : BaseTransferManager, ITransferMana
         if (!_cfg.GetCVar(CVars.TransferHttpFallbackRemember))
             return false;
 
+        var key = (channel.UserId, channel.RemoteEndPoint?.Address);
         lock (_httpFailed)
         {
-            if (!_httpFailed.TryGetValue(channel.UserId, out var entry))
+            // Lupine: never failed from this address, or expired; offer the socket again.
+            if (!_httpFailed.TryGetValue(key, out var until))
                 return false;
 
-            // Lupine: expired, or joining from another network; offer the socket again.
-            if (DateTime.UtcNow >= entry.Until || !Equals(entry.Address, channel.RemoteEndPoint?.Address))
+            if (DateTime.UtcNow >= until)
             {
-                _httpFailed.Remove(channel.UserId);
+                _httpFailed.Remove(key);
                 return false;
             }
 
@@ -236,11 +238,19 @@ internal sealed class ServerTransferManager : BaseTransferManager, ITransferMana
     private void MarkHttpFailed(INetChannel channel)
     {
         var minutes = _cfg.GetCVar(CVars.TransferHttpFallbackRememberMinutes);
-        var until = minutes > 0 ? DateTime.UtcNow + TimeSpan.FromMinutes(minutes) : DateTime.MaxValue;
+        var now = DateTime.UtcNow;
+        var until = minutes > 0 ? now + TimeSpan.FromMinutes(minutes) : DateTime.MaxValue;
 
         lock (_httpFailed)
         {
-            _httpFailed[channel.UserId] = (channel.RemoteEndPoint?.Address, until);
+            // Failures are rare; drop the expired ones while here so addresses never looked up again don't pile up.
+            foreach (var (key, expiry) in _httpFailed)
+            {
+                if (now >= expiry)
+                    _httpFailed.Remove(key);
+            }
+
+            _httpFailed[(channel.UserId, channel.RemoteEndPoint?.Address)] = until;
         }
     }
 
