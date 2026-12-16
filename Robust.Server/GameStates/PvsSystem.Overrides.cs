@@ -75,13 +75,8 @@ internal sealed partial class PvsSystem
             RecursivelyAddOverride(session, uid, fromTick, addChildren: false, mask);
         }
 
-        if (!_pvsOverride.SessionForceSend.TryGetValue(session.Session, out var sessionForce))
-            return;
-
-        foreach (var uid in sessionForce)
-        {
-            RecursivelyAddOverride(session, uid, fromTick, addChildren: false, mask);
-        }
+        // Lupine: per-session force-send lists, with net.pvs_session_force_delta; see PvsSystem.SessionForceDelta.cs.
+        AddSessionForced(session, fromTick, mask);
     }
 
     private int RaiseExpandEvent(PvsSession session, GameTick fromTick)

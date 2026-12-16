@@ -57,7 +57,7 @@ internal sealed partial class PvsSystem
                 continue;
 
             // Wolfgate: a force-sent entity that had nothing to send this tick is still held by the client.
-            if (_forceHeld.Contains(intPtr))
+            if (_forceHeld.Contains(intPtr) || IsSessionForceHeld(session, intPtr))
                 continue;
 
             // A range-limited grid or map must never sit detached on a client, which can't re-attach a grid's
