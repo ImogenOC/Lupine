@@ -167,6 +167,28 @@ public sealed class TransferFallbackTest
         Assert.That(_manager.GetMode(user), Is.EqualTo(TransferChannelMode.WebSocket));
     }
 
+    /// <summary>Lupine: a join from another address leaves the first address's failure remembered.</summary>
+    [Test]
+    public void ReturningToTheFailedAddressIsStillRemembered()
+    {
+        Setup(http: true, remember: true);
+        var user = new NetUserId(Guid.NewGuid());
+        var home = NewChannel(user, "203.0.113.10");
+
+        _ = _manager.ServerHandshake(home.Object);
+        _net.Raise(n => n.Disconnect += null, new NetDisconnectedArgs(home.Object, "Error in transfer socket"));
+
+        var vpn = NewChannel(user, "198.51.100.20");
+        _ = _manager.ServerHandshake(vpn.Object);
+        Assert.That(Inits().Last().HttpInfo, Is.Not.Null);
+        _net.Raise(n => n.Disconnect += null, new NetDisconnectedArgs(vpn.Object, "Disconnected: quit"));
+
+        var homeAgain = NewChannel(user, "203.0.113.10");
+        _ = _manager.ServerHandshake(homeAgain.Object);
+        Assert.That(Inits().Last().HttpInfo, Is.Null, "the failed address should still get the game connection");
+        Assert.That(_manager.GetMode(user), Is.EqualTo(TransferChannelMode.WebSocketFailed));
+    }
+
     /// <summary>Lupine: the memory expires after transfer.http_fallback_remember_minutes.</summary>
     [Test]
     public async Task RememberingExpires()
