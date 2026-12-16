@@ -52,13 +52,14 @@ internal sealed partial class PvsSystem
             if (component.SessionSpecific && player != null && !EntityManager.CanGetComponentState(component, player))
                 continue;
 
-            var state = ComponentState(entityUid, component, netId, ref stateEv, out var excludeReplays);
-
-            if (state is IComponentDeltaState && fromTick <= component.CreationTick)
-            {
-                var fullStateEv = new ComponentGetState(player, GameTick.Zero);
-                state = ComponentState(entityUid, component, netId, ref fullStateEv, out excludeReplays);
-            }
+            // Lupine: a state another session already built this tick may be reused; see PvsSystem.SharedStates.cs.
+            // BuildState is the upstream handler call and full-state fallback, moved there unchanged.
+            IComponentState? state;
+            var excludeReplays = false;
+            if (player != null && _shareStates)
+                state = GetSharedState(entityUid, component, netId, fromTick, player, ref stateEv);
+            else
+                state = BuildState(entityUid, component, netId, fromTick, player, ref stateEv, out excludeReplays);
 
             if (excludeReplays && player == null)
                 continue;
