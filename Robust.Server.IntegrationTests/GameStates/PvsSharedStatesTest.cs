@@ -189,12 +189,8 @@ public sealed class PvsSharedStatesTest : RobustIntegrationTest
     private static IComponentState? State(PvsSystem pvs, ICommonSession player, EntityUid uid, ushort netId,
         GameTick fromTick)
     {
-        var state = pvs.GetEntityStateForTest(player, uid, fromTick);
-        foreach (var change in state.ComponentChanges.Value!)
-        {
-            if (change.NetID == netId)
-                return change.State;
-        }
+        if (pvs.TryGetComponentStateForTest(player, uid, fromTick, netId, out var state))
+            return state;
 
         Assert.Fail($"No state for component {netId} on {uid}");
         return null;

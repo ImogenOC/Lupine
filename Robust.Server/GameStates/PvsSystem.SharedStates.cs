@@ -205,10 +205,28 @@ internal sealed partial class PvsSystem
         _shareableTypes.Clear();
     }
 
-    /// <summary>For tests: one entity's state for a player, as a game state would build it.</summary>
-    internal EntityState GetEntityStateForTest(ICommonSession player, EntityUid uid, GameTick fromTick)
+    /// <summary>
+    /// For tests: one component's state in an entity's state for a player, as a game state would build it. False if
+    /// the entity state has no change for that component.
+    /// </summary>
+    internal bool TryGetComponentStateForTest(ICommonSession player, EntityUid uid, GameTick fromTick, ushort netId,
+        out IComponentState? state)
     {
-        return GetEntityState(player, uid, fromTick, MetaData(uid));
+        var entState = GetEntityState(player, uid, fromTick, MetaData(uid));
+        if (entState.ComponentChanges.Value is { } changes)
+        {
+            foreach (var change in changes)
+            {
+                if (change.NetID != netId)
+                    continue;
+
+                state = change.State;
+                return true;
+            }
+        }
+
+        state = null;
+        return false;
     }
 
     /// <summary>For tests: end the tick's sharing now, which also reads the cvars.</summary>
