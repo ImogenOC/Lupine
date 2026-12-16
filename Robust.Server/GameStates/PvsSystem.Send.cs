@@ -84,7 +84,9 @@ internal sealed partial class PvsSystem
 
             try
             {
+                var timer = _pvs.StartTimer(); // Lupine: session metrics
                 _pvs.SendSessionState(data, resource.CompressionContext, _pvs._sendTick);
+                StopTimer(SendSeconds, timer); // Lupine
             }
             catch (Exception e)
             {

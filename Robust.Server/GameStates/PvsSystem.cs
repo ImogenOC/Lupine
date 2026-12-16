@@ -180,6 +180,7 @@ internal sealed partial class PvsSystem : EntitySystem
         Subs.CVar(_configManager, CVars.NetPvsEvictBudget, OnEvictBudgetChanged, true);
         Subs.CVar(_configManager, CVars.NetPvsEvictScan, OnEvictScanChanged, true);
         Subs.CVar(_configManager, CVars.NetPvsForceDelta, OnForceDeltaChanged, true);
+        Subs.CVar(_configManager, CVars.NetPvsSessionMetrics, OnSessionMetricsChanged, true); // Lupine: session metrics
 
         _serverGameStateManager.ClientAck += OnClientAck;
         _serverGameStateManager.ClientRequestFull += OnClientRequestFull;
@@ -373,6 +374,7 @@ internal sealed partial class PvsSystem : EntitySystem
 
         var toSend = session.ToSend!;
         session.ToSend = null;
+        CountEntities(InViewEntities, toSend.Count); // Lupine: session metrics
 
         // Add the constructed list of visible entities to this client's history.
         if (!session.PreviouslySent.Add(_gameTiming.CurTick, toSend, out var oldEntry))

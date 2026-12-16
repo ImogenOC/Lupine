@@ -87,7 +87,9 @@ internal sealed partial class PvsSystem
         {
             try
             {
+                var timer = _pvs.StartTimer(); // Lupine: session metrics
                 _pvs.ProcessQueuedAck(_pvs._toAck[index]);
+                StopTimer(AckSeconds, timer); // Lupine
             }
             catch (Exception e)
             {
@@ -139,8 +141,14 @@ internal sealed partial class PvsSystem
             }
         }
         else if (!session.PreviouslySent.TryGetValue(ackedTick, out ackedEnts))
+        {
+            // Lupine: session metrics. Older than the history (DirtyBufferSize ticks) unless already processed.
+            if (ackedTick.Value + DirtyBufferSize < _gameTiming.CurTick.Value)
+                CountMissedAck();
             return;
+        }
 
+        CountEntities(AckedEntities, ackedEnts.Count); // Lupine: session metrics
         foreach (ref var intPtr in CollectionsMarshal.AsSpan(ackedEnts))
         {
             ref var data = ref session.DataMemory.GetRef(intPtr.Index);
