@@ -22,7 +22,9 @@ internal sealed class BroadphaseTreeMetrics_Test
     [Test]
     public void SamplesMapAndGridTrees()
     {
-        var sim = RobustServerSimulation.NewSimulation().InitializeInstance();
+        var sim = RobustServerSimulation.NewSimulation()
+            .RegisterEntitySystems(f => f.LoadExtraSystemType<BroadphaseTreeMetricsSystem>())
+            .InitializeInstance();
         var entManager = sim.Resolve<IEntityManager>();
         var physics = entManager.System<SharedPhysicsSystem>();
         var fixtures = entManager.System<FixtureSystem>();
