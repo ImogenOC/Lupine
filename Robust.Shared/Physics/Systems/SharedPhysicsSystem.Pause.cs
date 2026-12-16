@@ -6,8 +6,9 @@ namespace Robust.Shared.Physics.Systems;
 
 // Wolfgate: a paused entity's body used to stay in AwakeBodies, walked by ClearForces, friction and CollideContacts
 // every tick for the whole pause, though island building skips it. Pausing now parks an awake body: it leaves the awake
-// set but stays awake, so its velocity, the networked Awake flag and the sleep and wake events are untouched, and
-// unpausing puts it back. Bodies with IgnorePaused keep simulating while paused and are never parked.
+// set but stays awake, so its velocity, the Awake flag and the sleep and wake events are untouched, and unpausing puts
+// it back. Its contacts with other parked or sleeping bodies leave the contact scan meanwhile. Bodies with IgnorePaused
+// keep simulating while paused and are never parked.
 public abstract partial class SharedPhysicsSystem
 {
     /// <summary>See <see cref="CVars.PhysicsSleepPausedBodies"/>.</summary>
@@ -43,6 +44,11 @@ public abstract partial class SharedPhysicsSystem
             DirtyField(uid, body, nameof(PhysicsComponent.Torque));
         }
 
+        // OnPhysicsInit can turn CanCollide off without SetAwake; such a body never belonged in the awake set.
+        if (!body.CanCollide || body.BodyType == BodyType.Static)
+            return;
+
         AddAwakeBody((uid, body, Transform(uid)));
+        WakeContacts(body);
     }
 }

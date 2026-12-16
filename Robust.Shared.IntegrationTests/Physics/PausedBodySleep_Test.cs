@@ -99,6 +99,36 @@ internal sealed class PausedBodySleep_Test
         });
     }
 
+    [Test]
+    public void DeletingAParkedBodyLeavesNothingBehind()
+    {
+        var (entManager, physics, metaData, map) = Setup();
+        var body = SpawnBody(entManager, entManager.System<FixtureSystem>(), physics, map, Vector2.Zero);
+
+        metaData.SetEntityPaused(body, true);
+        entManager.DeleteEntity(body);
+
+        Assert.That(physics.AwakeBodies.Count, Is.EqualTo(0));
+    }
+
+    [Test]
+    public void ParkedBodyThatStopsCollidingStaysOutAfterUnpause()
+    {
+        var (entManager, physics, metaData, map) = Setup();
+        var body = SpawnBody(entManager, entManager.System<FixtureSystem>(), physics, map, Vector2.Zero);
+
+        metaData.SetEntityPaused(body, true);
+        physics.SetCanCollide(body, false, body: body.Comp);
+        metaData.SetEntityPaused(body, false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(body.Comp.Awake, Is.False);
+            Assert.That(body.Comp.WakeOnUnpause, Is.False);
+            Assert.That(physics.AwakeBodies.Count, Is.EqualTo(0));
+        });
+    }
+
     private static (IEntityManager, SharedPhysicsSystem, MetaDataSystem, EntityUid) Setup()
     {
         var sim = RobustServerSimulation.NewSimulation().InitializeInstance();
