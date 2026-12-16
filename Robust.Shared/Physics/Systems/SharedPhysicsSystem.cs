@@ -279,19 +279,24 @@ namespace Robust.Shared.Physics.Systems
             for (int i = 0; i < _substeps; i++)
             {
                 var updateBeforeSolve = new PhysicsUpdateBeforeSolveEvent(prediction, frameTime);
+                StepCounter.Inc(); // Lupine: physics phase metrics
+                var phase = PhaseStart(); // Lupine
                 using (_prof.Group("PreSolve", Color.Green))
                 {
                     RaiseLocalEvent(ref updateBeforeSolve);
                 }
+                PhaseEnd(PreSolveSeconds, phase); // Lupine
 
                 // Find new contacts and (TODO: temporary) update any per-map virtual controllers
 
                 // Box2D does this at the end of a step and also here when there's a fixture update.
                 // Given external stuff can move bodies we'll just do this here.
+                phase = PhaseStart(); // Lupine
                 using (_prof.Group("Broadphase", Color.Cyan))
                 {
                     _broadphase.FindNewContacts();
                 }
+                PhaseEnd(BroadphaseSeconds, phase); // Lupine
 
                 // TODO PHYSICS Fix Collision Mispredicts
                 // If a physics update induces a position update that brings fixtures into contact, the collision starts in the NEXT tick,
@@ -315,10 +320,12 @@ namespace Robust.Shared.Physics.Systems
                 // of to fix this would be to always call `CollideContacts` again at the very end of a physics update.
                 // But that might be unnecessarily expensive for what are hopefully only infrequent mispredicts.
 
+                phase = PhaseStart(); // Lupine
                 using (_prof.Group("Collide", Color.Orange))
                 {
                     CollideContacts();
                 }
+                PhaseEnd(CollideSeconds, phase); // Lupine
 
                 using (_prof.Group("Solve", Color.Red))
                 {
@@ -326,10 +333,12 @@ namespace Robust.Shared.Physics.Systems
                 }
 
                 var updateAfterSolve = new PhysicsUpdateAfterSolveEvent(prediction, frameTime);
+                phase = PhaseStart(); // Lupine
                 using (_prof.Group("PostSolve", Color.Yellow))
                 {
                     RaiseLocalEvent(ref updateAfterSolve);
                 }
+                PhaseEnd(PostSolveSeconds, phase); // Lupine
 
                 // On last substep (or main step where no substeps occured) we'll update all of the lerp data.
                 if (i == _substeps - 1)
