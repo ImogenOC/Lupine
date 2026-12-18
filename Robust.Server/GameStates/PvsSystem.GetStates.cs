@@ -183,6 +183,14 @@ internal sealed partial class PvsSystem
                     ? GetFullEntityState(session, uid, md)
                     : GetEntityState(session, uid, fromTick, md);
 
+                // Lupine: an entity whose only changes this player may not see, such as an owner-only component on
+                // someone else's mob. The dirty-list path below skips it too; from tick zero it stays an error.
+                if (state.Empty && fromTick != GameTick.Zero)
+                {
+                    ReturnEntityState(state);
+                    continue;
+                }
+
                 if (state.Empty)
                 {
                     Log.Error($@"{nameof(GetEntityState)} returned an empty state while enumerating entities.
