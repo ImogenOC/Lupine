@@ -28,6 +28,11 @@ internal sealed partial class PvsSystem
         // Up to net.force_ack_threshold's default of 60, past which states go reliably.
         new HistogramConfiguration { Buckets = Histogram.LinearBuckets(1, 1, 60) });
 
+    private static readonly Histogram ClientAckAge = Metrics.CreateHistogram(
+        "robust_pvs_client_ack_age_ticks",
+        "Ticks between now and the newest tick the client itself acked, per session per tick: its round trip and state buffer, and any time its states are held up",
+        new HistogramConfiguration { Buckets = new double[] { 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 45, 60, 90, 150, 300, 900 } });
+
     private static readonly Counter AckMissed = Metrics.CreateCounter(
         "robust_pvs_ack_missed_total",
         "Acks of a tick no longer in the sent history, which leave the entities sent since unacked");
@@ -90,6 +95,10 @@ internal sealed partial class PvsSystem
         if (!_sessionMetrics)
             return;
 
+        // Every tick and not per ack, so a client that has stopped acking keeps counting.
+        if (session.LastClientAck != GameTick.Zero)
+            ClientAckAge.Observe(_gameTiming.CurTick.Value - session.LastClientAck.Value);
+
         StateEntities.Inc(session.States.Count);
         DeletionEntities.Inc(session.Deletions.Count);
 
@@ -128,6 +137,9 @@ internal sealed partial class PvsSystem
 
     /// <summary>For tests: entities counted for a kind so far.</summary>
     internal static double SessionEntitiesCounted(string kind) => SessionEntities.WithLabels(kind).Value;
+
+    /// <summary>For tests: client ack age samples recorded so far.</summary>
+    internal static long ClientAckAgeSamples => ClientAckAge.Count;
 
     /// <summary>For tests: ack lag samples recorded so far.</summary>
     internal static long AckLagSamples => AckLag.Count;

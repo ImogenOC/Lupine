@@ -389,6 +389,14 @@ namespace Robust.Shared
             CVarDef.Create("net.pvs_reliable_size", 488, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
+        /// Lupine: seconds between samples of each connection's ping and resends (robust_net_connection_*). They are
+        /// kept as a spread over connections, without names, which tells a few bad links from a fault that everyone
+        /// has. 0 turns it off.
+        /// </summary>
+        public static readonly CVarDef<float> NetConnectionMetricsInterval =
+            CVarDef.Create("net.connection_metrics_interval", 10f, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
         /// Lupine: disconnect a client, asking it to reconnect, once it has requested a full state from the same tick
         /// more than this many times in a row. A stock client that holds a full state it can't apply re-requests that
         /// tick every 10 seconds indefinitely while its game stays frozen. 0 turns this off.
