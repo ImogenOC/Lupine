@@ -380,6 +380,15 @@ namespace Robust.Shared
             CVarDef.Create("net.force_ack_threshold", 60, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
+        /// Lupine: game states larger than this many bytes, compressed, are sent reliably and count as acknowledged
+        /// once sent. Upstream v299 sends every state unreliably unless forced; a state over the MTU is then fragmented,
+        /// fragments beyond Lidgren's 128-message unreliable window are dropped, and each lost state makes the next
+        /// delta larger. 488 is the limit v297 used. 0 or less sends only forced states reliably, as upstream does.
+        /// </summary>
+        public static readonly CVarDef<int> NetPvsReliableSize =
+            CVarDef.Create("net.pvs_reliable_size", 488, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
         /// Lupine: disconnect a client, asking it to reconnect, once it has requested a full state from the same tick
         /// more than this many times in a row. A stock client that holds a full state it can't apply re-requests that
         /// tick every 10 seconds indefinitely while its game stays frozen. 0 turns this off.

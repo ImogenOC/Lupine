@@ -1,4 +1,5 @@
 using Prometheus;
+using Robust.Shared.Network.Messages;
 using Robust.Shared.Timing;
 using Stopwatch = System.Diagnostics.Stopwatch;
 
@@ -34,6 +35,21 @@ internal sealed partial class PvsSystem
     private static readonly Counter FullStates = Metrics.CreateCounter(
         "robust_pvs_full_states_total",
         "Game states built from tick zero (joins and full-state requests)");
+
+    private static readonly Counter StatesSent = Metrics.CreateCounter(
+        "robust_pvs_states_sent_total",
+        "Game states sent, by delivery (net.pvs_reliable_size)",
+        new CounterConfiguration { LabelNames = new[] { "delivery" } });
+
+    private static readonly Counter StateBytesSent = Metrics.CreateCounter(
+        "robust_pvs_state_bytes_total",
+        "Compressed game state bytes sent, by delivery (net.pvs_reliable_size)",
+        new CounterConfiguration { LabelNames = new[] { "delivery" } });
+
+    private static readonly Counter.Child ReliableStates = StatesSent.WithLabels("reliable");
+    private static readonly Counter.Child UnreliableStates = StatesSent.WithLabels("unreliable");
+    private static readonly Counter.Child ReliableStateBytes = StateBytesSent.WithLabels("reliable");
+    private static readonly Counter.Child UnreliableStateBytes = StateBytesSent.WithLabels("unreliable");
 
     private static readonly Counter.Child BuildSeconds = SessionSeconds.WithLabels("build");
     private static readonly Counter.Child SerializeSeconds = SessionSeconds.WithLabels("serialize");
@@ -88,6 +104,17 @@ internal sealed partial class PvsSystem
             FullStates.Inc();
         else
             AckLag.Observe(_gameTiming.CurTick.Value - session.FromTick.Value);
+    }
+
+    /// <summary>Counts a state the network manager wrote and sent, by delivery.</summary>
+    private void CountSentState(MsgState msg)
+    {
+        if (!_sessionMetrics || !msg.HasWritten)
+            return;
+
+        var reliable = msg.ShouldSendReliably();
+        (reliable ? ReliableStates : UnreliableStates).Inc();
+        (reliable ? ReliableStateBytes : UnreliableStateBytes).Inc(msg.MsgSize);
     }
 
     private void CountMissedAck()

@@ -56,6 +56,11 @@ internal sealed partial class PvsSystem : EntitySystem
     public int ForceAckThreshold { get; private set; }
 
     /// <summary>
+    /// Lupine: see <see cref="CVars.NetPvsReliableSize"/>.
+    /// </summary>
+    private int _reliableSize;
+
+    /// <summary>
     /// Is view culling enabled, or will we send the whole map?
     /// </summary>
     public bool CullingEnabled { get; private set; }
@@ -174,6 +179,7 @@ internal sealed partial class PvsSystem : EntitySystem
         Subs.CVar(_configManager, CVars.NetMaxUpdateRange, OnViewsizeChanged, true);
         Subs.CVar(_configManager, CVars.NetPvsPriorityRange, OnPriorityRangeChanged, true);
         Subs.CVar(_configManager, CVars.NetForceAckThreshold, OnForceAckChanged, true);
+        Subs.CVar(_configManager, CVars.NetPvsReliableSize, v => _reliableSize = v, true); // Lupine
         Subs.CVar(_configManager, CVars.NetPvsAsync, OnAsyncChanged, true);
         Subs.CVar(_configManager, CVars.NetPvsCompressLevel, ResetParallelism, true);
         Subs.CVar(_configManager, CVars.NetPvsEvictSeconds, OnEvictSecondsChanged, true);
