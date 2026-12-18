@@ -123,30 +123,25 @@ internal sealed partial class PvsSystem
     private void ProcessQueuedAck(PvsSession session)
     {
         var ackedTick = session.LastReceivedAck;
-        List<PvsIndex>? ackedEnts = null;
+        List<PvsIndex>? ackedEnts;
 
         if (session.Overflow != null && session.Overflow.Value.Tick <= ackedTick)
         {
             var (overflowTick, overflowEnts) = session.Overflow.Value;
             session.Overflow = null;
+            ackedEnts = overflowEnts;
 
             // Even though the acked tick might be newer, we have no guarantee that the client received the cached tick,
             // so discard it unless they happen to be equal.
             if (overflowTick != ackedTick)
             {
+                CountMissedAck(); // Lupine: session metrics
                 _entDataListPool.Return(overflowEnts);
                 DebugTools.Assert(!session.PreviouslySent.Values.Contains(overflowEnts));
-            }
-            else
-            {
-                ackedEnts = overflowEnts;
+                return;
             }
         }
-
-        // Lupine: also after discarding an overflow state, where upstream returns. The acked tick can still be in the
-        // history, and for a forced reliable send it always is. Dropping that ack left every entity in view unacked,
-        // so each later state held all of them in full and a client that fell behind could not catch up.
-        if (ackedEnts == null && !session.PreviouslySent.TryGetValue(ackedTick, out ackedEnts))
+        else if (!session.PreviouslySent.TryGetValue(ackedTick, out ackedEnts))
         {
             // Lupine: session metrics. Older than the history (DirtyBufferSize ticks) unless already processed.
             if (ackedTick.Value + DirtyBufferSize < _gameTiming.CurTick.Value)
