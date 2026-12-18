@@ -2,12 +2,14 @@ using System.Linq;
 using System.Threading.Tasks;
 using Lidgren.Network;
 using NUnit.Framework;
+using Robust.Server.GameStates;
 using Robust.Shared;
 using Robust.Shared.GameObjects;
 using Robust.Shared.GameStates;
 using Robust.Shared.Map;
 using Robust.Shared.Network.Messages;
 using Robust.Shared.Player;
+using Robust.Shared.Timing;
 
 namespace Robust.UnitTesting.Server.GameStates;
 
@@ -79,6 +81,51 @@ public sealed class PvsStateDeliveryTest : RobustIntegrationTest
         await server.WaitRunTicks(2);
         await RunTicksSync(server, client, 20);
         Assert.That(client.EntMan.EntityExists(client.EntMan.GetEntity(netMob)), Is.True);
+    }
+
+    /// <summary>
+    /// A client that stops acking gets a forced reliable state after net.force_ack_threshold ticks, which counts as
+    /// an ack of the entities in it, even though the sent history has overflowed by then.
+    /// </summary>
+    [Test]
+    public async Task ForcedReliableStateAcksItsEntities()
+    {
+        var serverOptions = new ServerIntegrationOptions { Pool = false };
+        serverOptions.CVarOverrides[CVars.NetPVS.Name] = "true";
+        serverOptions.CVarOverrides[CVars.NetPvsReliableSize.Name] = "0";
+        serverOptions.CVarOverrides[CVars.NetForceAckThreshold.Name] = "40";
+
+        await using var pair = await StartConnectedPair(serverOptions, new ClientIntegrationOptions { Pool = false });
+        var (client, server) = pair;
+        await RunTicksSync(server, client, 10);
+
+        EntityUid mob = default;
+        ICommonSession session = default!;
+        await server.WaitPost(() =>
+        {
+            var entMan = server.EntMan;
+            var map = server.System<SharedMapSystem>().CreateMap();
+            var player = entMan.SpawnEntity(null, new EntityCoordinates(map, default));
+            session = server.PlayerMan.Sessions.First();
+            server.PlayerMan.SetAttachedEntity(session, player);
+            server.PlayerMan.JoinGame(session);
+            mob = entMan.SpawnEntity(null, new EntityCoordinates(map, default));
+        });
+
+        await RunTicksSync(server, client, 20);
+        var before = LastAcked(server, session, mob);
+        Assert.That(before, Is.GreaterThan(GameTick.Zero), "the client should have acked the entity");
+
+        // No client ticks, so no acks: one forced reliable state goes out once 40 ticks have passed.
+        await server.WaitRunTicks(50);
+        Assert.That(LastAcked(server, session, mob).Value, Is.GreaterThan(before.Value + 35));
+    }
+
+    private static GameTick LastAcked(ServerIntegrationInstance server, ICommonSession session, EntityUid uid)
+    {
+        var data = server.System<PvsSystem>().PlayerData[session];
+        var index = server.EntMan.GetComponent<MetaDataComponent>(uid).PvsData;
+        return data.DataMemory.GetRef(index.Index).EntityLastAcked;
     }
 }
 
