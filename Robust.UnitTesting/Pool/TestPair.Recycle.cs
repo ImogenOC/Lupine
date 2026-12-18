@@ -113,6 +113,7 @@ public partial class TestPair<TServer, TClient>
             throw new Exception($"{nameof(CleanReturnAsync)}: Unexpected state. Pair: {Id}. State: {State}.");
 
         await TestOut.WriteLineAsync($"{nameof(CleanReturnAsync)}: Return of pair {Id} started");
+        _returnedBy.TryAdd(TestContext.CurrentContext.Test.ID, 0);
         State = PairState.CleanDisposed;
         try
         {
@@ -141,7 +142,14 @@ public partial class TestPair<TServer, TClient>
 
     public async ValueTask DisposeAsync()
     {
-        switch (State)
+        // Lupine: a test that has returned the pair has nothing left to dispose. Another may have borrowed it since, and
+        // InUse then means that test, not a return this one forgot. Read before the borrower, which is written first.
+        var state = State;
+        var test = TestContext.CurrentContext.Test.ID;
+        if (_returnedBy.ContainsKey(test) && _borrower != test)
+            return;
+
+        switch (state)
         {
             case PairState.Dead:
             case PairState.Ready:
@@ -159,7 +167,7 @@ public partial class TestPair<TServer, TClient>
                 }
                 break;
             default:
-                throw new Exception($"{nameof(DisposeAsync)}: Unexpected state. Pair: {Id}. State: {State}.");
+                throw new Exception($"{nameof(DisposeAsync)}: Unexpected state. Pair: {Id}. State: {state}.");
         }
     }
 
