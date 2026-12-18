@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -22,7 +23,26 @@ public abstract partial class TestPair<TServer, TClient> : ITestPair, IAsyncDisp
 {
     public int Id { get; internal set; }
     protected BasePoolManager Manager = default!;
-    public PairState State { get; private set; } = PairState.Ready;
+    public PairState State
+    {
+        get => _state;
+        private set => _state = value;
+    }
+
+    // Lupine: volatile, so whoever reads InUse also sees who borrowed the pair, which is written first.
+    private volatile PairState _state = PairState.Ready;
+
+    /// <summary>
+    /// Lupine: the test that borrowed the pair last, by its NUnit ID.
+    /// </summary>
+    private string? _borrower;
+
+    /// <summary>
+    /// Lupine: every test that has returned the pair cleanly. Each still disposes it afterwards, by which time another
+    /// test may have borrowed it.
+    /// </summary>
+    private readonly ConcurrentDictionary<string, byte> _returnedBy = new();
+
     public bool Initialized { get; private set; }
     protected TextWriter TestOut = default!;
     protected TextWriter? Gravestone = default!;
@@ -173,6 +193,7 @@ public abstract partial class TestPair<TServer, TClient> : ITestPair, IAsyncDisp
         if (State != PairState.Ready)
             throw new InvalidOperationException($"Pair is not ready to use. State: {State}");
 
+        _borrower = TestContext.CurrentContext.Test.ID;
         State = PairState.InUse;
     }
 
