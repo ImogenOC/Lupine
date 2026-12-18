@@ -118,6 +118,12 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     public GameTick LastReceivedAck;
 
     /// <summary>
+    /// Lupine: the newest tick the client itself has acked. <see cref="LastReceivedAck"/> also moves when a state is
+    /// sent reliably, so it can't tell how far the client trails. Zero until its first ack. Game thread only.
+    /// </summary>
+    public GameTick LastClientAck;
+
+    /// <summary>
     /// Lupine: a client ack raised <see cref="LastReceivedAck"/> since acks were last processed. Game thread only.
     /// </summary>
     public bool AckPending;
