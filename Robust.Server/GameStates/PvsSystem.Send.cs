@@ -47,10 +47,12 @@ internal sealed partial class PvsSystem
             {
                 StateStream = stateStream,
                 ForceSendReliably = data.ForceSendReliably,
+                ReliableSize = _reliableSize, // Lupine
                 CompressionContext = ctx
             };
 
             _netMan.ServerSendMessage(msg, data.Session.Channel);
+            CountSentState(msg); // Lupine: session metrics
             // The channel can disconnect between our check and the network manager's check.
             if (msg.HasWritten && msg.ShouldSendReliably())
             {

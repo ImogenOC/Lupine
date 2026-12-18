@@ -30,6 +30,12 @@ namespace Robust.Shared.Network.Messages
 
         internal bool ForceSendReliably;
 
+        /// <summary>
+        /// Lupine: a written state larger than this many bytes is sent reliably; 0 or less turns that off.
+        /// See <see cref="CVars.NetPvsReliableSize"/>.
+        /// </summary>
+        internal int ReliableSize;
+
         public override int EstimateBufferSize()
         {
             var uncompressedLength = (int) StateStream.Length;
@@ -132,7 +138,7 @@ namespace Robust.Shared.Network.Messages
         }
 
         /// <summary>
-        ///     Whether this state is sent reliably. Only forced states are: full state requests, and states for a client
+        ///     Whether this state is sent reliably. Large ones are (<see cref="ReliableSize"/>), and forced ones: full state requests, and states for a client
         ///     that has not acked for <see cref="CVars.NetForceAckThreshold"/> ticks.
         /// </summary>
         /// <remarks>
@@ -141,7 +147,8 @@ namespace Robust.Shared.Network.Messages
         /// </remarks>
         public bool ShouldSendReliably()
         {
-            return ForceSendReliably;
+            // Lupine: large states too, as before v299.
+            return ForceSendReliably || ReliableSize > 0 && HasWritten && MsgSize > ReliableSize;
         }
 
         public override NetDeliveryMethod DeliveryMethod => ShouldSendReliably()
