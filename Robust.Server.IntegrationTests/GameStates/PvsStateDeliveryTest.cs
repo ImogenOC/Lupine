@@ -1,6 +1,5 @@
 using System.Linq;
 using System.Threading.Tasks;
-using Lidgren.Network;
 using NUnit.Framework;
 using Robust.Server.GameStates;
 using Robust.Shared;
@@ -20,12 +19,12 @@ namespace Robust.UnitTesting.Server.GameStates;
 public sealed class PvsStateDeliveryTest : RobustIntegrationTest
 {
     [Test]
-    [TestCase(488, 488, false, NetDeliveryMethod.Unreliable)]
-    [TestCase(488, 489, false, NetDeliveryMethod.ReliableUnordered)]
-    [TestCase(488, 10, true, NetDeliveryMethod.ReliableUnordered)]
-    [TestCase(0, 100_000, false, NetDeliveryMethod.Unreliable)]
-    [TestCase(0, 100_000, true, NetDeliveryMethod.ReliableUnordered)]
-    public void LargeStatesAreReliable(int limit, int size, bool forced, NetDeliveryMethod expected)
+    [TestCase(488, 488, false, false)]
+    [TestCase(488, 489, false, true)]
+    [TestCase(488, 10, true, true)]
+    [TestCase(0, 100_000, false, false)]
+    [TestCase(0, 100_000, true, true)]
+    public void LargeStatesAreReliable(int limit, int size, bool forced, bool expected)
     {
         var msg = new MsgState
         {
@@ -35,7 +34,7 @@ public sealed class PvsStateDeliveryTest : RobustIntegrationTest
             MsgSize = size,
         };
 
-        Assert.That(msg.DeliveryMethod, Is.EqualTo(expected));
+        Assert.That(msg.ShouldSendReliably(), Is.EqualTo(expected));
     }
 
     /// <summary>
