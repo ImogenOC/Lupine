@@ -119,7 +119,10 @@ internal sealed partial class PvsSystem
             }
             catch (Exception e)
             {
-                _pvs.Log.Log(LogLevel.Error, e, $"Caught exception while updating dirty PVS chunks.");
+                // Lupine: limited, as it is tried again every tick.
+                var chunk = _pvs._dirtyChunks[index];
+                if (_pvs._chunkErrorLimit.ShouldLog(_pvs.Log, _pvs._gameTiming.RealTime, chunk.Location))
+                    _pvs.Log.Log(LogLevel.Error, e, $"Caught exception while updating dirty PVS chunk {chunk}.");
             }
         }
     }

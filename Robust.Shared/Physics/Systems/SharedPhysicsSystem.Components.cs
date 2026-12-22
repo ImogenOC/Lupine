@@ -504,17 +504,36 @@ public partial class SharedPhysicsSystem
 
         body.Awake = value;
 
-        if (value)
+        // Lupine: the rest is done even if a handler throws. A body that is only flagged as awake is never simulated, and
+        // waking it again does nothing.
+        try
         {
-            var ev = new PhysicsWakeEvent(uid, body);
-            RaiseLocalEvent(uid, ref ev, true);
+            if (value)
+            {
+                var ev = new PhysicsWakeEvent(uid, body);
+                RaiseLocalEvent(uid, ref ev, true);
+            }
+            else
+            {
+                var ev = new PhysicsSleepEvent(uid, body);
+                RaiseLocalEvent(uid, ref ev, true);
+            }
         }
-        else
+        finally
         {
-            var ev = new PhysicsSleepEvent(uid, body);
-            RaiseLocalEvent(uid, ref ev, true);
+            UpdateAwakeBody(ent, value, updateSleepTime);
+        }
+    }
+
+    /// <summary>
+    /// Lupine: the second half of <see cref="SetAwake(Entity{PhysicsComponent},bool,bool)"/>, after its events.
+    /// </summary>
+    private void UpdateAwakeBody(Entity<PhysicsComponent> ent, bool value, bool updateSleepTime)
+    {
+        var (uid, body) = ent;
+
+        if (!value)
             ResetDynamics(ent, body, dirty: false);
-        }
 
         // Update wake system last, if sleeping but still colliding.
         if (!value && body.CanCollide)

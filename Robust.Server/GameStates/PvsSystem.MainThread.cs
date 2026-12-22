@@ -137,16 +137,16 @@ internal sealed partial class PvsSystem
         public void Execute(int index)
         {
             var session = _pvs._sessions[index];
+
+            // One batch gathers for two sessions, so a throw would take the other one's view along.
             try
             {
                 _pvs.GatherSessionChunks(session);
             }
             catch (Exception e)
             {
-                // One batch gathers for two sessions, so the other one would go without its view as well. This one
-                // gets none this tick: half a list of viewers would throw again when its state is built.
-                session.ChunkSet.Clear();
-                session.Viewers = Array.Empty<Entity<TransformComponent, EyeComponent?>>();
+                // No state is built from half a view; see SerializeSessionState.
+                session.GatherFailed = true;
                 _pvs.Log.Log(LogLevel.Error, e, $"Caught exception while gathering chunks for {session.Session}.");
             }
         }

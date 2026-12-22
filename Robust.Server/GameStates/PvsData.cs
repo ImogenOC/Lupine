@@ -58,6 +58,25 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     public (GameTick ToTick, List<PvsIndex> PreviouslySent)? LastSent;
 
     /// <summary>
+    /// Lupine: tick of the last list in <see cref="PreviouslySent"/> that entities leaving view were worked out against,
+    /// while states for this session are failing. Zero otherwise. See PvsSystem.StateErrors.cs.
+    /// </summary>
+    public GameTick LeaveFrom;
+
+    /// <summary>
+    /// Lupine: first tick at which this session may get another full state because its states keep failing.
+    /// </summary>
+    public GameTick NextResync;
+
+    /// <summary>Lupine: ticks between the last such full state and <see cref="NextResync"/>.</summary>
+    public uint ResyncWait;
+
+    /// <summary>
+    /// Lupine: this tick's visible chunks are incomplete, so no state is built from them.
+    /// </summary>
+    public bool GatherFailed;
+
+    /// <summary>
     /// Visible chunks, sorted by proximity to the client's viewers.
     /// </summary>
     public readonly List<(PvsChunk Chunk, float ChebyshevDistance)> Chunks = new();

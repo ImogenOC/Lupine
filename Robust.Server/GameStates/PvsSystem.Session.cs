@@ -181,7 +181,7 @@ internal sealed partial class PvsSystem
 
         session.ToSend = _entDataListPool.Get();
 
-        if (session.PreviouslySent.TryGetValue(_gameTiming.CurTick - 1, out var lastSent))
+        if (TryGetLeaveList(session, out var lastSent)) // Lupine: the last tick's, unless that failed
             session.LastSent = (_gameTiming.CurTick, lastSent);
     }
 

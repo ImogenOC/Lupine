@@ -8,6 +8,7 @@ using Prometheus;
 using Robust.Shared.Enums;
 using Robust.Shared.GameObjects;
 using Robust.Shared.GameStates;
+using Robust.Shared.Log;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Map.Enumerators;
 using Robust.Shared.Maths;
@@ -35,6 +36,18 @@ internal sealed partial class PvsSystem
 
     private List<Entity<MapGridComponent>> _grids = new();
 
+    /// <summary>Lupine: a chunk that can't be updated is tried again every tick.</summary>
+    private readonly WindowedLogLimit<PvsChunkLocation> _chunkErrorLimit = new("chunk update errors");
+
+    /// <summary>Lupine: see <see cref="LogDeadEntities"/>.</summary>
+    private readonly HashSet<EntityUid> _loggedDeadEntities = new();
+
+    /// <summary>
+    /// Lupine: chunks have been queued and not all updated yet. Still set at the start of a tick when an exception cut
+    /// the last one short.
+    /// </summary>
+    private bool _chunksQueued;
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector2i GetChunkIndices(Vector2 coordinates) => (coordinates / ChunkSize).Floored();
 
@@ -47,10 +60,39 @@ internal sealed partial class PvsSystem
         DebugTools.Assert(chunk.Dirty);
         DebugTools.Assert(chunk.UpdateQueued);
 
-        if (!chunk.PopulateContents(_metaQuery, _xformQuery))
-            return; // Failed to populate a dirty chunk.
+        // Lupine: whatever goes wrong, the chunk can be queued again next tick, and what was filled in before the
+        // failure isn't sent. A chunk left queued was skipped from then on, so its area was missing for every player.
+        try
+        {
+            chunk.PopulateContents(_metaQuery, _xformQuery);
+            if (chunk.Dead.Count != 0)
+                LogDeadEntities(chunk);
 
-        UpdateChunkPosition(chunk);
+            UpdateChunkPosition(chunk);
+        }
+        finally
+        {
+            chunk.UpdateQueued = false;
+            if (chunk.Dirty)
+                chunk.ClearContents();
+        }
+    }
+
+    /// <summary>
+    /// Lupine: logs the entities that were left out of a chunk, each once. Runs on the chunk job's threads.
+    /// </summary>
+    private void LogDeadEntities(PvsChunk chunk)
+    {
+        foreach (var uid in chunk.Dead)
+        {
+            lock (_loggedDeadEntities)
+            {
+                if (!_loggedDeadEntities.Add(uid))
+                    continue;
+            }
+
+            Log.Error($"Left a deleted or terminating entity out of PVS chunk {chunk}: {ToPrettyString(uid)}");
+        }
     }
 
     private void UpdateCleanChunks()
@@ -83,7 +125,10 @@ internal sealed partial class PvsSystem
             || chunk.Root.Comp.EntityLifeStage >= EntityLifeStage.Terminating
             || chunk.Map.Comp.EntityLifeStage >= EntityLifeStage.Terminating)
         {
-            Log.Error($"Encountered deleted root while updating pvs chunk positions. Root: {ToPrettyString(chunk.Root, chunk.Root)}. Map: {ToPrettyString(chunk.Map, chunk.Map)}" );
+            // Lupine: limited, as it is tried again every tick.
+            if (_chunkErrorLimit.ShouldLog(Log, _gameTiming.RealTime, chunk.Location))
+                Log.Error($"Encountered deleted root while updating pvs chunk positions. Root: {ToPrettyString(chunk.Root, chunk.Root)}. Map: {ToPrettyString(chunk.Map, chunk.Map)}" );
+            chunk.UpdateQueued = false; // Lupine: so that it is tried again.
             return;
         }
 
@@ -103,9 +148,13 @@ internal sealed partial class PvsSystem
     {
         using var _= Histogram.WithLabels("Get Chunks").NewTimer();
 
+        if (_chunksQueued)
+            UnqueueChunks(); // Lupine
+
         DebugTools.Assert(!_chunks.Values.Any(x=> x.UpdateQueued));
         _dirtyChunks.Clear();
         _cleanChunks.Clear();
+        _chunksQueued = true; // Lupine
 
         // Lupine: sessions gather their chunks in parallel, then a serial merge queues them; see PvsSystem.MainThread.cs.
         if (_parallelGather)
@@ -127,6 +176,22 @@ internal sealed partial class PvsSystem
         }
         DebugTools.Assert(_dirtyChunks.ToHashSet().Count == _dirtyChunks.Count);
         DebugTools.Assert(_cleanChunks.ToHashSet().Count == _cleanChunks.Count);
+    }
+
+    /// <summary>
+    /// Lupine: the last tick queued these chunks and then failed before updating them all. Lets them be queued again.
+    /// </summary>
+    private void UnqueueChunks()
+    {
+        foreach (var chunk in _dirtyChunks)
+        {
+            chunk.UpdateQueued = false;
+        }
+
+        foreach (var chunk in _cleanChunks)
+        {
+            chunk.UpdateQueued = false;
+        }
     }
 
     /// <summary>
@@ -264,7 +329,7 @@ internal sealed partial class PvsSystem
         DebugTools.AssertEqual(i, pvsSession.Viewers.Length);
     }
 
-    private void ProcessVisibleChunks()
+    internal void ProcessVisibleChunks()
     {
         using var _= Histogram.WithLabels("Update Chunks & Overrides").NewTimer();
 
@@ -274,6 +339,7 @@ internal sealed partial class PvsSystem
             UpdateCleanChunks();
             CacheGlobalOverrides();
             _parallelMgr.ProcessNow(_chunkJob, _chunkJob.Count);
+            _chunksQueued = false; // Lupine
             return;
         }
 
@@ -283,6 +349,7 @@ internal sealed partial class PvsSystem
         CacheGlobalOverrides();
 
         task.WaitOne();
+        _chunksQueued = false; // Lupine
     }
 
     /// <summary>
@@ -296,6 +363,7 @@ internal sealed partial class PvsSystem
         }
         UpdateCleanChunks();
         CacheGlobalOverrides();
+        _chunksQueued = false; // Lupine
     }
 
     /// <summary>

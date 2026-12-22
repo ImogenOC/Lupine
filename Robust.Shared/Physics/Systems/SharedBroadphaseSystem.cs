@@ -139,14 +139,32 @@ namespace Robust.Shared.Physics.Systems
 
                 moveBuffer.Add(proxy);
                 // If something is in our AABB then try grid traversal for it
-                _traversal.CheckTraverse((proxy.Entity, _xformQuery.GetComponent(proxy.Entity)));
+                TraverseContained(proxy.Entity, _xformQuery.GetComponent(proxy.Entity));
             }
 
             foreach (var uid in _gridSundriesMoveBuffer)
             {
                 // Lupine: a traversal above may have deleted it.
                 if (_xformQuery.TryGetComponent(uid, out var xform))
-                    _traversal.CheckTraverse((uid, xform));
+                    TraverseContained(uid, xform);
+            }
+        }
+
+        /// <summary>
+        /// Lupine: grid traversal raises parent-change events. On the server a handler that throws is logged and the
+        /// search for contacts goes on.
+        /// </summary>
+        private void TraverseContained(EntityUid uid, TransformComponent xform)
+        {
+            var parent = xform.ParentUid;
+
+            try
+            {
+                _traversal.CheckTraverse((uid, xform));
+            }
+            catch (Exception e) when (_physicsSystem.ContainContactErrors)
+            {
+                _physicsSystem.LogContactError(e, uid, parent);
             }
         }
 
@@ -232,6 +250,21 @@ namespace Robust.Shared.Physics.Systems
         /// </summary>
         internal void FindNewContacts()
         {
+            // Lupine: the buffers are cleared whatever happens. Left full, whatever threw is found again next step, and
+            // physics stops for every map until it goes away.
+            try
+            {
+                FindMovedContacts();
+            }
+            finally
+            {
+                _physicsSystem.MoveBuffer.Clear();
+                _physicsSystem.MovedGrids.Clear();
+            }
+        }
+
+        private void FindMovedContacts()
+        {
             _contactJob.FrameTime = _frameTime;
             _contactJob.Pairs.Clear();
 
@@ -271,8 +304,35 @@ namespace Robust.Shared.Physics.Systems
 
             _parallel.ProcessNow(_contactJob, count);
 
-            foreach (var (proxyA, proxyB, flags) in _contactJob.Pairs)
+            // Lupine: one try around the whole loop, so a pair costs nothing extra. After a throw the loop picks up at
+            // the next pair, and the one that threw doesn't collide.
+            var pairs = _contactJob.Pairs;
+            var next = 0;
+
+            while (next < pairs.Count)
             {
+                try
+                {
+                    AddPairs(pairs, ref next);
+                }
+                catch (Exception e) when (_physicsSystem.ContainContactErrors)
+                {
+                    var (proxyA, proxyB, _) = pairs[next - 1];
+                    _physicsSystem.LogContactError(e, proxyA.Entity, proxyB.Entity);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Lupine: makes contacts for the pairs from <paramref name="next"/> on, which is moved past each pair before
+        /// it is handled.
+        /// </summary>
+        private void AddPairs(List<(FixtureProxy, FixtureProxy, PairFlag)> pairs, ref int next)
+        {
+            while (next < pairs.Count)
+            {
+                var (proxyA, proxyB, flags) = pairs[next++];
+
                 // Wolfgate: the parallel search can collect the same pair twice in one step; the first one made the
                 // contact, so the second would trip AddPair's already-in-contact assert.
                 if (proxyA.Fixture.Contacts.ContainsKey(proxyB.Fixture))
@@ -299,9 +359,6 @@ namespace Robust.Shared.Physics.Systems
 
                 _physicsSystem.AddPair(proxyA.FixtureId, proxyB.FixtureId, proxyA, proxyB, flags: contactFlags);
             }
-
-            moveBuffer.Clear();
-            movedGrids.Clear();
         }
 
         private void HandleGridCollisions(HashSet<EntityUid> movedGrids)
@@ -412,14 +469,13 @@ namespace Robust.Shared.Physics.Systems
 
                                                 if (!shapeAAabbInWorld.Intersects(shapeBAabbInWorld)) continue;
 
-                                                tuple._physicsSystem.AddPair(
+                                                tuple._physicsSystem.AddGridPair(
                                                         (tuple.gridA.Owner, tuple.gridA.Comp3, tuple.gridA.Comp4),
                                                         (gridBUid, physicsB, collidingXform),
                                                         fixAId, fixBId,
                                                         fixtureA, i,
                                                         fixtureB, j,
-                                                        physicsA, physicsB,
-                                                        ContactFlags.Grid);
+                                                        physicsA, physicsB);
 
                                                 // Early out now and ignore every other i/j pair
                                                 addedPair = true;

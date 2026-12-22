@@ -50,6 +50,11 @@ internal sealed class PvsChunk
     public readonly List<ChunkEntity> Contents = new();
 
     /// <summary>
+    /// Lupine: deleted or terminating entities that <see cref="PopulateContents"/> left out of <see cref="Contents"/>.
+    /// </summary>
+    public readonly List<EntityUid> Dead = new();
+
+    /// <summary>
     /// The unique location identifier for this chunk.
     /// </summary>
     public PvsChunkLocation Location;
@@ -127,10 +132,11 @@ internal sealed class PvsChunk
     }
 
     /// <summary>
-    /// Populates the contents of this chunk. Returns false if some error occurs (e.g., contains deleted entities).
+    /// Populates the contents of this chunk. Deleted and terminating entities are left out, with everything under them.
     /// </summary>
-    public bool PopulateContents(EntityQuery<MetaDataComponent> meta, EntityQuery<TransformComponent> xform)
+    public void PopulateContents(EntityQuery<MetaDataComponent> meta, EntityQuery<TransformComponent> xform)
     {
+        Dead.Clear();
         DebugTools.AssertEqual(Contents.Count, 0);
         DebugTools.AssertEqual(_childSets.Count, 0);
         DebugTools.AssertEqual(_nextChildSets.Count, 0);
@@ -146,12 +152,13 @@ internal sealed class PvsChunk
             if (!meta.TryGetComponent(chunkEntity, out var chunkMeta) ||
                 chunkMeta.EntityLifeStage >= EntityLifeStage.Terminating)
             {
-                DebugTools.Assert($"PVS chunk contains a deleted or terminating chunk entity: {chunkEntity}");
-                MarkDirty();
-                return false;
+                // Lupine: left out. Giving up here hid the whole chunk from everyone; the same goes for the two below.
+                Dead.Add(chunkEntity);
             }
-
-            Contents.Add(new ChunkEntity(chunkEntity, chunkMeta));
+            else
+            {
+                Contents.Add(new ChunkEntity(chunkEntity, chunkMeta));
+            }
         }
 
         // First, we add all high-priority children.
@@ -162,9 +169,8 @@ internal sealed class PvsChunk
                 || !xform.TryGetComponent(child, out var childXform)
                 || childMeta.EntityLifeStage >= EntityLifeStage.Terminating)
             {
-                DebugTools.Assert($"PVS chunk contains a delete or terminating entity: {child}");
-                MarkDirty();
-                return false;
+                Dead.Add(child);
+                continue;
             }
 
             childMeta.LastPvsLocation = Location;
@@ -188,7 +194,7 @@ internal sealed class PvsChunk
         LodCounts[0] = Contents.Count;
         LodCounts[1] = LodCounts[0] + _anchoredChildren.Count;
         LodCounts[2] = LodCounts[1] + _lowPriorityChildren.Count;
-        LodCounts[3] = LodCounts[2] + nextSetTotal;
+        LodCounts[3] = LodCounts[2];
 
         // Next, add the lower priority children.
         Contents.AddRange(_anchoredChildren);
@@ -197,6 +203,7 @@ internal sealed class PvsChunk
         _anchoredChildren.Clear();
 
         // Next, we recursively add all grand-children
+        var directChildren = true;
         while (nextSetTotal > 0)
         {
             Contents.EnsureCapacity(Contents.Count + nextSetTotal);
@@ -210,9 +217,8 @@ internal sealed class PvsChunk
                         || !xform.TryGetComponent(child, out var childXform)
                         || childMeta.EntityLifeStage >= EntityLifeStage.Terminating)
                     {
-                        DebugTools.Assert($"PVS chunk contains a delete or terminating entity: {child}");
-                        MarkDirty();
-                        return false;
+                        Dead.Add(child);
+                        continue;
                     }
 
                     childMeta.LastPvsLocation = Location;
@@ -228,12 +234,17 @@ internal sealed class PvsChunk
             }
             _childSets.Clear();
             (_childSets, _nextChildSets) = (_nextChildSets, _childSets);
+
+            // Lupine: counted once they are in, as dead ones are left out.
+            if (directChildren)
+                LodCounts[3] = Contents.Count;
+
+            directChildren = false;
         }
 
         LodCounts[4] = Contents.Count;
         Dirty = false;
         ValidateChunk(xform);
-        return true;
     }
 
     [Conditional("DEBUG")]
@@ -252,7 +263,11 @@ internal sealed class PvsChunk
 
         foreach (var c in Children)
         {
-            DebugTools.AssertEqual(query.GetComponent(c).ParentUid, Root.Owner,
+            // Lupine: a dead child may be detached or gone already.
+            if (!query.TryGetComponent(c, out var childXform) || childXform.ParentUid == EntityUid.Invalid)
+                continue;
+
+            DebugTools.AssertEqual(childXform.ParentUid, Root.Owner,
                 "Direct child is not actually directly attached to the root.");
         }
 
@@ -280,9 +295,21 @@ internal sealed class PvsChunk
             return;
 
         Dirty = true;
+        ClearContents();
+    }
+
+    /// <summary>
+    /// Lupine: clears everything <see cref="PopulateContents"/> fills in, for when it is cut short.
+    /// <see cref="MarkDirty"/> does nothing to a chunk that is still dirty.
+    /// </summary>
+    public void ClearContents()
+    {
         Contents.Clear();
         _nextChildSets.Clear();
         _childSets.Clear();
+        _anchoredChildren.Clear();
+        _lowPriorityChildren.Clear();
+        Array.Clear(LodCounts);
     }
 
     public void Wipe()
@@ -293,6 +320,11 @@ internal sealed class PvsChunk
         Children.Clear();
         AttachedChunkEntity = null;
         MarkDirty();
+
+        // Lupine: a pooled chunk is reused somewhere else, where a flag left set would keep it from ever being updated.
+        ClearContents();
+        Dead.Clear();
+        UpdateQueued = false;
     }
 
     public override string ToString()

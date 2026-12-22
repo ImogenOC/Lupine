@@ -42,7 +42,10 @@ internal sealed partial class PvsSystem
             if (!data.Session.Channel.IsConnected)
                 return;
 
-            DebugTools.AssertNotEqual(stateStream, null);
+            // Lupine: this session's state failed, which has been logged.
+            if (stateStream == null)
+                return;
+
             var msg = new MsgState
             {
                 StateStream = stateStream,

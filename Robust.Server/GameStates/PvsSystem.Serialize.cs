@@ -56,6 +56,8 @@ internal sealed partial class PvsSystem
         {
             var source = i >= 0 ? _sessions[i].Session.ToString() : "replays";
             Log.Log(LogLevel.Error, e, $"Caught exception while serializing game state for {source}.");
+            if (i >= 0)
+                OnSessionStateFailed(_sessions[i]); // Lupine
 #if !EXCEPTION_TOLERANCE
             throw;
 #endif
@@ -67,11 +69,18 @@ internal sealed partial class PvsSystem
     /// </summary>
     private void SerializeSessionState(PvsSession data)
     {
+        // Lupine: a state without part of the view would tell the client that it is gone. Logged by PvsGatherJob.
+        if (data.GatherFailed)
+        {
+            data.GatherFailed = false;
+            OnSessionStateFailed(data);
+            return;
+        }
+
         var timer = StartTimer(); // Lupine: session metrics
         var state = ComputeSessionState(data);
         StopTimer(BuildSeconds, timer); // Lupine
         RecordBuiltState(data); // Lupine
-        InterlockedHelper.Min(ref _oldestAck, data.FromTick.Value);
         DebugTools.AssertEqual(data.StateStream, null);
 
         // PVS benchmarks use dummy sessions.
@@ -84,8 +93,16 @@ internal sealed partial class PvsSystem
             StopTimer(SerializeSeconds, timer); // Lupine
         }
 
+        // Lupine: only once nothing can fail any more; OnSessionStateFailed has its own rule.
+        InterlockedHelper.Min(ref _oldestAck, data.FromTick.Value);
+
         RecordTrafficStats(state, data.StateStream); // Wolfgate: net stats
 
         ClearSessionState(data);
+        data.ForceDropped.Clear(); // Lupine
+
+        // Lupine: kept if it is too old to be used, until ResyncFailedSessions gets to this session.
+        if (data.RequestedFull || !IsLeaveListLost(data))
+            data.LeaveFrom = GameTick.Zero;
     }
 }
