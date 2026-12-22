@@ -66,6 +66,11 @@ internal sealed partial class PvsSystem : EntitySystem
     public bool CullingEnabled { get; private set; }
 
     /// <summary>
+    /// <see cref="CVars.NetPvsUnackedEnterBudget"/>.
+    /// </summary>
+    private int _unackedEnterBudget;
+
+    /// <summary>
     /// Size of the side of the view bounds square. Related to <see cref="CVars.NetMaxUpdateRange"/>
     /// </summary>
     private float _viewSize;
@@ -180,6 +185,7 @@ internal sealed partial class PvsSystem : EntitySystem
         Subs.CVar(_configManager, CVars.NetPvsPriorityRange, OnPriorityRangeChanged, true);
         Subs.CVar(_configManager, CVars.NetForceAckThreshold, OnForceAckChanged, true);
         Subs.CVar(_configManager, CVars.NetPvsReliableSize, v => _reliableSize = v, true); // Lupine
+        Subs.CVar(_configManager, CVars.NetPvsUnackedEnterBudget, v => _unackedEnterBudget = v, true);
         Subs.CVar(_configManager, CVars.NetPvsAsync, OnAsyncChanged, true);
         Subs.CVar(_configManager, CVars.NetPvsCompressLevel, ResetParallelism, true);
         Subs.CVar(_configManager, CVars.NetPvsEvictSeconds, OnEvictSecondsChanged, true);
@@ -374,6 +380,8 @@ internal sealed partial class PvsSystem : EntitySystem
             session.Budget.EnterLimit = CVars.NetPVSEntityEnterBudget.DefaultValue;
         }
 
+        session.Budget.UnackedEnterLimit = _unackedEnterBudget;
+
         // Process all PVS overrides.
         AddAllOverrides(session);
 
@@ -383,6 +391,9 @@ internal sealed partial class PvsSystem : EntitySystem
 #if DEBUG
         VerifySessionData(session);
 #endif
+
+        // A full state is sent reliably and counts as acked on send so ignore those.
+        session.LastEnteringSent = session.RequestedFull ? 0 : session.Budget.EnteringSent;
 
         var toSend = session.ToSend!;
         session.ToSend = null;
