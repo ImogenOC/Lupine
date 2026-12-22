@@ -15,15 +15,79 @@ namespace Robust.Server.GameStates;
 
 // Lupine: what happens when a player's state can't be built.
 //
-// - A component whose get-state handler throws is left out of the entity's state. The client keeps what it had until
-//   the component changes again. It is logged once per component type, as everyone in view asks for it every tick.
-//   The try blocks sit in their own methods, called only for a component that has a state to build.
+// - A component whose get-state handler throws is left out of the entity's state, and the client keeps what it had. The
+//   client acks that state, so nothing would send it the missed change again. The component is therefore sent whole to
+//   everyone from the next tick on, and again after a growing wait while it keeps failing (RetryFailedStates). It is
+//   logged once per component type. The try blocks sit in their own methods, called only for a component that has a
+//   state to build.
 // - When the rest of a session's state fails, that tick is treated like a lost packet: the client gets no state and is
 //   told of nothing leaving its view. What did leave is worked out against the last state that was built, next time.
 internal sealed partial class PvsSystem
 {
+    /// <summary>Longest wait before a component that keeps failing is tried again.</summary>
+    private const uint MaxStateRetryTicks = 300;
+
     /// <summary>Component types whose state has failed and been logged.</summary>
     private readonly ConcurrentDictionary<Type, byte> _failedStateTypes = new();
+
+    /// <summary>Components whose state failed since <see cref="RetryFailedStates"/> last ran.</summary>
+    private readonly ConcurrentDictionary<IComponent, EntityUid> _failedStates = new();
+
+    private readonly Dictionary<IComponent, StateRetry> _stateRetries = new();
+
+    private sealed class StateRetry(EntityUid uid, GameTick due)
+    {
+        public readonly EntityUid Uid = uid;
+        public GameTick Due = due;
+        public uint Wait = 1;
+
+        /// <summary>False once it was tried, until it fails again.</summary>
+        public bool Waiting = true;
+    }
+
+    /// <summary>
+    /// Marks components whose state failed as new, so that everyone gets their full state. A player who missed a change
+    /// has acked a later tick, and a delta from there leaves it out. Runs on the main thread before states are built.
+    /// </summary>
+    private void RetryFailedStates()
+    {
+        if (_stateRetries.Count == 0 && _failedStates.IsEmpty)
+            return;
+
+        var curTick = _gameTiming.CurTick;
+        foreach (var (component, uid) in _failedStates)
+        {
+            if (!_stateRetries.TryGetValue(component, out var retry))
+            {
+                _stateRetries.Add(component, new StateRetry(uid, curTick));
+            }
+            else if (!retry.Waiting)
+            {
+                retry.Wait = Math.Min(retry.Wait * 2, MaxStateRetryTicks);
+                retry.Due = curTick + retry.Wait;
+                retry.Waiting = true;
+            }
+        }
+
+        _failedStates.Clear();
+
+        foreach (var (component, retry) in _stateRetries)
+        {
+            // Gone, or it has not failed since it was tried.
+            if (component.Deleted || !retry.Waiting && curTick > retry.Due + retry.Wait)
+            {
+                _stateRetries.Remove(component);
+                continue;
+            }
+
+            if (!retry.Waiting || curTick < retry.Due)
+                continue;
+
+            retry.Waiting = false;
+            component.CreationTick = curTick;
+            Dirty(retry.Uid, component);
+        }
+    }
 
     /// <summary>
     /// Gets a component's state for a player or a replay. False if a handler threw.
@@ -51,7 +115,7 @@ internal sealed partial class PvsSystem
         }
         catch (Exception e)
         {
-            LogStateError(e, uid, component);
+            OnStateFailed(e, uid, component);
             state = null;
             return false;
         }
@@ -74,7 +138,7 @@ internal sealed partial class PvsSystem
         }
         catch (Exception e)
         {
-            LogStateError(e, uid, component);
+            OnStateFailed(e, uid, component);
             state = null;
             return false;
         }
@@ -91,13 +155,15 @@ internal sealed partial class PvsSystem
         }
         catch (Exception e)
         {
-            LogStateError(e, uid, component);
+            OnStateFailed(e, uid, component);
             return null;
         }
     }
 
-    private void LogStateError(Exception e, EntityUid uid, IComponent component)
+    private void OnStateFailed(Exception e, EntityUid uid, IComponent component)
     {
+        _failedStates.TryAdd(component, uid);
+
         var type = component.GetType();
         if (_failedStateTypes.TryAdd(type, 0))
             Log.Log(LogLevel.Error, e, $"Caught exception while getting the state of {type.Name} on {ToPrettyString(uid)}. It is left out of game states. Not logged again for this component.");

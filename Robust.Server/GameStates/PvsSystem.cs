@@ -242,6 +242,8 @@ internal sealed partial class PvsSystem : EntitySystem
         if (CullingEnabled)
             EvictRootDescendants();
 
+        RetryFailedStates(); // Lupine
+
         // Get visible chunks, and update any dirty chunks.
         BeforeSerializeStates();
 
