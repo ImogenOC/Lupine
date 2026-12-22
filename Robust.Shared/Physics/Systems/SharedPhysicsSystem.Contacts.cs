@@ -428,17 +428,18 @@ public abstract partial class SharedPhysicsSystem
         {
             var ev1 = new EndCollideEvent(aUid, bUid, contact.FixtureAId, contact.FixtureBId, fixtureA, fixtureB, bodyA, bodyB);
             var ev2 = new EndCollideEvent(bUid, aUid, contact.FixtureBId, contact.FixtureAId, fixtureB, fixtureA, bodyB, bodyA);
-            RaiseLocalEvent(aUid, ref ev1);
-            RaiseLocalEvent(bUid, ref ev2);
+            // Lupine: contained, as a throw here left the contact half destroyed for good.
+            RaiseContactEvent(aUid, bUid, ref ev1);
+            RaiseContactEvent(bUid, aUid, ref ev2);
         }
 
         if (contact.Manifold.PointCount > 0 && contact.FixtureA?.Hard == true && contact.FixtureB?.Hard == true)
         {
             if (bodyA.CanCollide && !TerminatingOrDeleted(aUid))
-                SetAwake((aUid, bodyA), true);
+                WakeContactBody(aUid, bodyA, bUid);
 
             if (bodyB.CanCollide && !TerminatingOrDeleted(bUid))
-                SetAwake((bUid, bodyB), true);
+                WakeContactBody(bUid, bodyB, aUid);
         }
 
         // Fetch next node AFTER all event raising has finished.
@@ -484,6 +485,31 @@ public abstract partial class SharedPhysicsSystem
         BeginContactScan();
         var scanned = 0;
 
+        // Lupine: one try around the whole scan, so a contact costs nothing extra. The cursor is in fields, so after a
+        // throw the scan picks up at the next contact.
+        while (true)
+        {
+            try
+            {
+                ScanContacts(contacts, ref index, ref scanned);
+                break;
+            }
+            catch (Exception e) when (ContainContactErrors)
+            {
+                DropScannedContact(e);
+            }
+        }
+
+        EndContactScan(scanned);
+        UpdateScannedContacts(contacts, index);
+    }
+
+    /// <summary>
+    /// Lupine: the contact scan, from its cursor on. Puts the contacts that need a manifold in
+    /// <paramref name="contacts"/>.
+    /// </summary>
+    private void ScanContacts(Contact[] contacts, ref int index, ref int scanned)
+    {
         while (NextScanContact() is { } contact)
         {
             scanned++;
@@ -638,9 +664,14 @@ public abstract partial class SharedPhysicsSystem
 
             contacts[index++] = contact;
         }
+    }
 
-        EndContactScan(scanned);
-
+    /// <summary>
+    /// Lupine: the rest of <see cref="CollideContacts"/>, split off with the scan. Updates manifolds, then raises the
+    /// contacts' events.
+    /// </summary>
+    private void UpdateScannedContacts(Contact[] contacts, int index)
+    {
         var status = ArrayPool<ContactStatus>.Shared.Rent(index);
         var worldPoints = ArrayPool<FixedArray4<Vector2>>.Shared.Rent(index);
 
@@ -843,8 +874,8 @@ public abstract partial class SharedPhysicsSystem
                 var ev1 = new StartCollideEvent(uidA, uidB, contact.FixtureAId, contact.FixtureBId, fixtureA, fixtureB, bodyA, bodyB, points, contact.Manifold.PointCount, worldNormal);
                 var ev2 = new StartCollideEvent(uidB, uidA, contact.FixtureBId, contact.FixtureAId, fixtureB, fixtureA, bodyB, bodyA, points, contact.Manifold.PointCount, worldNormal);
 
-                RaiseLocalEvent(uidA, ref ev1, true);
-                RaiseLocalEvent(uidB, ref ev2, true);
+                RaiseContactEvent(uidA, uidB, ref ev1, true);
+                RaiseContactEvent(uidB, uidA, ref ev2, true);
                 break;
             }
             case ContactStatus.Touching:
@@ -866,8 +897,8 @@ public abstract partial class SharedPhysicsSystem
                 var ev1 = new EndCollideEvent(uidA, uidB, contact.FixtureAId, contact.FixtureBId, fixtureA, fixtureB, bodyA, bodyB);
                 var ev2 = new EndCollideEvent(uidB, uidA, contact.FixtureBId, contact.FixtureAId, fixtureB, fixtureA, bodyB, bodyA);
 
-                RaiseLocalEvent(uidA, ref ev1);
-                RaiseLocalEvent(uidB, ref ev2);
+                RaiseContactEvent(uidA, uidB, ref ev1);
+                RaiseContactEvent(uidB, uidA, ref ev2);
                 break;
             }
             case ContactStatus.NoContact:
@@ -922,8 +953,8 @@ public abstract partial class SharedPhysicsSystem
             var aUid = contact.EntityA;
             var bUid = contact.EntityB;
 
-            SetAwake((aUid, bodyA), true);
-            SetAwake((bUid, bodyB), true);
+            WakeContactBody(aUid, bodyA, bUid);
+            WakeContactBody(bUid, bodyB, aUid);
         }
 
         ArrayPool<bool>.Shared.Return(wake);
