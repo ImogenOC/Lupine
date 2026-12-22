@@ -109,6 +109,7 @@ internal sealed partial class PvsSystem
 
         var entered = session.Budget.EnterCount;
         var created = session.Budget.NewCount;
+        var sent = session.Budget.EnteringSent;
 
         foreach (ref var entry in CollectionsMarshal.AsSpan(_forceRecent))
         {
@@ -124,6 +125,7 @@ internal sealed partial class PvsSystem
         // A held entity that is re-sent after a quiet spell looks like one entering view. Only count the new ones
         // against the budget, as the full walk does.
         session.Budget.EnterCount = entered + (session.Budget.NewCount - created);
+        session.Budget.EnteringSent = sent + (session.Budget.NewCount - created);
         return true;
     }
 

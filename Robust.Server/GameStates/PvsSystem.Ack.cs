@@ -152,8 +152,8 @@ internal sealed partial class PvsSystem
         // so each later state held all of them in full and a client that fell behind could not catch up.
         if (ackedEnts == null && !session.PreviouslySent.TryGetValue(ackedTick, out ackedEnts))
         {
-            // Lupine: session metrics. Older than the history (DirtyBufferSize ticks) unless already processed.
-            if (ackedTick.Value + DirtyBufferSize < _gameTiming.CurTick.Value)
+            // Lupine: session metrics. Older than the history (SentHistorySize ticks) unless already processed.
+            if (ackedTick.Value + (uint) SentHistorySize < _gameTiming.CurTick.Value)
                 CountMissedAck();
             return;
         }
