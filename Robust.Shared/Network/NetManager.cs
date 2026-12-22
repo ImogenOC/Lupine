@@ -732,6 +732,8 @@ namespace Robust.Shared.Network
                 */
             }
 
+            CheckSendBacklogs(); // Lupine
+
             while (_toCleanNetPeers.TryDequeue(out var peer))
             {
                 _netPeers.RemoveAll(p => p.Peer == peer);

@@ -65,6 +65,9 @@ namespace Robust.Shared.Network
             public long SampleBytes;
             public double SampleSeconds;
 
+            /// <summary>Lupine: checks in a row that found no room to send; see NetManager.SendBacklog.cs.</summary>
+            public int BacklogChecks;
+
             /// <inheritdoc />
             public bool Refused { get; set; }
 

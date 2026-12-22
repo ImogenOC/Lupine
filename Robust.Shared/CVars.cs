@@ -413,6 +413,21 @@ namespace Robust.Shared
             CVarDef.Create("net.pvs_full_state_repeat_interval", 5f, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
+        /// Lupine: disconnect a client, asking it to reconnect, once the newest game state it has acknowledged itself is
+        /// more than this many seconds old, counted in ticks. Its first one may take three times as long. 0 turns this
+        /// off.
+        /// </summary>
+        public static readonly CVarDef<float> NetPvsAckTimeout =
+            CVarDef.Create("net.pvs_ack_timeout", 60f, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: disconnect a client, asking it to reconnect, once reliable messages to it have been waiting for room
+        /// without a break for this many seconds after it joined. Nothing else limits how many wait. 0 turns this off.
+        /// </summary>
+        public static readonly CVarDef<int> NetSendBacklogTimeout =
+            CVarDef.Create("net.send_backlog_timeout", 60, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
         /// Lupine: whether a client that goes over a net.client_budget_* limit is disconnected. Off, it is only logged and
         /// counted (robust_net_client_over_budget_total). The robust_net_client_*_per_second metrics show what clients
         /// use, to set the limits from before turning this on.

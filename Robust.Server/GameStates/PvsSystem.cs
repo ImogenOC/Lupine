@@ -180,6 +180,7 @@ internal sealed partial class PvsSystem : EntitySystem
         Subs.CVar(_configManager, CVars.NetPvsPriorityRange, OnPriorityRangeChanged, true);
         Subs.CVar(_configManager, CVars.NetForceAckThreshold, OnForceAckChanged, true);
         Subs.CVar(_configManager, CVars.NetPvsReliableSize, v => _reliableSize = v, true); // Lupine
+        Subs.CVar(_configManager, CVars.NetPvsAckTimeout, v => _ackTimeout = v, true); // Lupine
         Subs.CVar(_configManager, CVars.NetPvsAsync, OnAsyncChanged, true);
         Subs.CVar(_configManager, CVars.NetPvsCompressLevel, ResetParallelism, true);
         Subs.CVar(_configManager, CVars.NetPvsEvictSeconds, OnEvictSecondsChanged, true);
@@ -235,6 +236,7 @@ internal sealed partial class PvsSystem : EntitySystem
 
         // Ensure each session has a PvsSession entry before starting any parallel jobs.
         CacheSessionData(players);
+        DisconnectSilentClients(); // Lupine
 
         _trafficStats.BeginTick(); // Wolfgate: net stats
 
