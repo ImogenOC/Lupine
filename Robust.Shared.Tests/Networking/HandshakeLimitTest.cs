@@ -44,4 +44,30 @@ internal sealed class HandshakeLimitTest
         transfer.SetResult();
         harness.PumpUntil(() => harness.Connected.Count == 1, "the handshake was ignored");
     }
+
+    [Test]
+    public void ConnectionThatNeverLogsInIsDisconnected()
+    {
+        using var harness = new ServerNetManagerHarness((CVars.NetLoginTimeout.Name, 1f));
+        harness.Connect();
+        harness.PumpUntil(() => harness.Client.ConnectionStatus == NetConnectionStatus.Disconnected,
+            "a connection that never logged in was kept");
+        Assert.That(harness.Server.IsConnected, Is.False);
+    }
+
+    /// <summary>
+    /// A login that arrived in time counts however late the server gets to it, and one that is through has no limit.
+    /// </summary>
+    [Test]
+    public void LoginHandledLateIsAccepted()
+    {
+        using var harness = new ServerNetManagerHarness((CVars.NetLoginTimeout.Name, 1f));
+        harness.Connect();
+        harness.Login();
+        harness.Client.FlushSendQueue();
+        Thread.Sleep(1500);
+        harness.PumpUntil(() => harness.Connected.Count == 1, "a login that arrived in time was refused");
+        harness.PumpFor(TimeSpan.FromSeconds(1.5));
+        Assert.That(harness.Disconnected, Is.Empty);
+    }
 }

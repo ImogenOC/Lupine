@@ -435,6 +435,13 @@ namespace Robust.Shared
             CVarDef.Create("net.pvs_ack_timeout", 60f, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
+        /// Lupine: seconds a connection may take over each of the two messages it logs in with, after which it is
+        /// disconnected. A stock client talks to the auth server before the second. 0 turns this off.
+        /// </summary>
+        public static readonly CVarDef<float> NetLoginTimeout =
+            CVarDef.Create("net.login_timeout", 60f, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
         /// Lupine: disconnect a client, asking it to reconnect, once reliable messages to it have been waiting for room
         /// without a break for this many seconds after it joined. Nothing else limits how many wait. 0 turns this off.
         /// </summary>

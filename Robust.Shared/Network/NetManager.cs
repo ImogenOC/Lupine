@@ -733,6 +733,7 @@ namespace Robust.Shared.Network
             }
 
             CheckSendBacklogs(); // Lupine
+            CheckLoginWaits(); // Lupine
 
             while (_toCleanNetPeers.TryDequeue(out var peer))
             {
