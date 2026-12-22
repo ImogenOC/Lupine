@@ -137,11 +137,18 @@ namespace Robust.Shared.GameObjects
             {
                 var (source, args) = _eventQueue.Dequeue();
                 var type = args.GetType();
+                LastQueuedEvent = type; // Lupine
                 ref var unitRef = ref ExtractUnitRef(ref args, type);
 
                 ProcessSingleEvent(source, ref unitRef, type);
             }
         }
+
+        /// <summary>Lupine: type of the queued event that was raised last, to name one that threw.</summary>
+        internal Type? LastQueuedEvent { get; private set; }
+
+        /// <summary>Lupine: events waiting for <see cref="ProcessEventQueue"/>.</summary>
+        internal int QueuedEventCount => _eventQueue.Count;
 
         /// <inheritdoc />
         public void SubscribeEvent<T>(

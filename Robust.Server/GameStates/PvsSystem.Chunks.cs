@@ -8,6 +8,7 @@ using Prometheus;
 using Robust.Shared.Enums;
 using Robust.Shared.GameObjects;
 using Robust.Shared.GameStates;
+using Robust.Shared.Log;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Map.Enumerators;
 using Robust.Shared.Maths;
@@ -34,6 +35,9 @@ internal sealed partial class PvsSystem
     private readonly Dictionary<EntityUid, HashSet<PvsChunkLocation>> _chunkSets = new();
 
     private List<Entity<MapGridComponent>> _grids = new();
+
+    /// <summary>Lupine: a chunk that can't be updated is tried again every tick.</summary>
+    private readonly WindowedLogLimit<PvsChunkLocation> _chunkErrorLimit = new("chunk update errors");
 
     /// <summary>Lupine: see <see cref="LogDeadEntities"/>.</summary>
     private readonly HashSet<EntityUid> _loggedDeadEntities = new();
@@ -121,7 +125,9 @@ internal sealed partial class PvsSystem
             || chunk.Root.Comp.EntityLifeStage >= EntityLifeStage.Terminating
             || chunk.Map.Comp.EntityLifeStage >= EntityLifeStage.Terminating)
         {
-            Log.Error($"Encountered deleted root while updating pvs chunk positions. Root: {ToPrettyString(chunk.Root, chunk.Root)}. Map: {ToPrettyString(chunk.Map, chunk.Map)}" );
+            // Lupine: limited, as it is tried again every tick.
+            if (_chunkErrorLimit.ShouldLog(Log, _gameTiming.RealTime, chunk.Location))
+                Log.Error($"Encountered deleted root while updating pvs chunk positions. Root: {ToPrettyString(chunk.Root, chunk.Root)}. Map: {ToPrettyString(chunk.Map, chunk.Map)}" );
             chunk.UpdateQueued = false; // Lupine: so that it is tried again.
             return;
         }
@@ -323,7 +329,7 @@ internal sealed partial class PvsSystem
         DebugTools.AssertEqual(i, pvsSession.Viewers.Length);
     }
 
-    private void ProcessVisibleChunks()
+    internal void ProcessVisibleChunks()
     {
         using var _= Histogram.WithLabels("Update Chunks & Overrides").NewTimer();
 

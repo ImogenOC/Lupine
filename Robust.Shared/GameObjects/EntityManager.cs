@@ -311,12 +311,22 @@ namespace Robust.Shared.GameObjects
         }
 
         /// <summary>
+        /// Lupine: exceptions a queue may throw in a tick, on top of one for everything in it at the start. What is left
+        /// after that waits for the next tick.
+        /// </summary>
+        private const int ExtraThrowsPerTick = 10;
+
+        /// <summary>Lupine: by event type, or by the method that threw in a deletion.</summary>
+        private readonly WindowedLogLimit<object> _tickErrorLimit = new("exceptions from queued events and deletions");
+
+        /// <summary>
         /// Lupine: raises the queued events. One that throws is off the queue already, so it is logged and the rest are
         /// raised. It used to end the tick, and on the server no player got a state.
         /// </summary>
         private void ProcessQueuedEvents()
         {
-            while (true)
+            // An event that queues itself again and then throws would otherwise keep this going for ever.
+            for (var left = EventBusInternal.QueuedEventCount + ExtraThrowsPerTick; left > 0; left--)
             {
                 try
                 {
@@ -325,7 +335,9 @@ namespace Robust.Shared.GameObjects
                 }
                 catch (Exception e)
                 {
-                    _sawmill.Log(LogLevel.Error, e, "Caught exception while raising a queued event.");
+                    var type = EventBusInternal.LastQueuedEvent!;
+                    if (_tickErrorLimit.ShouldLog(_sawmill, _gameTiming.RealTime, type))
+                        _sawmill.Log(LogLevel.Error, e, $"Caught exception while raising queued event {type.Name}.");
                 }
             }
         }
@@ -335,7 +347,7 @@ namespace Robust.Shared.GameObjects
         /// </summary>
         private void ProcessTickDeletions()
         {
-            while (true)
+            for (var left = QueuedDeletions.Count + ExtraThrowsPerTick; left > 0; left--)
             {
                 try
                 {
@@ -344,7 +356,8 @@ namespace Robust.Shared.GameObjects
                 }
                 catch (Exception e)
                 {
-                    _sawmill.Log(LogLevel.Error, e, "Caught exception while deleting a queued entity.");
+                    if (_tickErrorLimit.ShouldLog(_sawmill, _gameTiming.RealTime, (object?) e.TargetSite ?? e.GetType()))
+                        _sawmill.Log(LogLevel.Error, e, "Caught exception while deleting a queued entity.");
                 }
             }
         }

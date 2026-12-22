@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Log;
+using Serilog.Events;
 
 namespace Robust.UnitTesting.Shared.GameObjects;
 
@@ -70,6 +72,56 @@ internal sealed class TickErrors_Test : RobustIntegrationTest
         });
     }
 
+    /// <summary>
+    /// An event that queues itself again before it throws is left for the next tick at some point.
+    /// </summary>
+    [Test]
+    public async Task EventThatQueuesItselfAgainEndsTheTick()
+    {
+        var server = await Setup();
+        await server.WaitAssertion(() =>
+        {
+            var system = server.System<TickErrorTestSystem>();
+            system.Requeue = true;
+            system.ThrowsLeft = 1000;
+            server.EntMan.EventBus.QueueEvent(EventSource.Local, new TickErrorTestEvent(0, true));
+            server.EntMan.TickUpdate(0.05f, noPredictions: false, histogram: null);
+
+            Assert.That(system.ThrowsLeft, Is.InRange(900, 999));
+            system.Requeue = false;
+        });
+    }
+
+    /// <summary>
+    /// A broken handler for an event that many entities queue is logged once.
+    /// </summary>
+    [Test]
+    public async Task RepeatedEventExceptionIsLoggedOnce()
+    {
+        var server = await Setup();
+        await server.WaitAssertion(() =>
+        {
+            var log = new LogCatcher();
+            var root = server.ResolveDependency<ILogManager>().RootSawmill;
+            root.AddHandler(log);
+
+            for (var tick = 0; tick < 3; tick++)
+            {
+                for (var i = 0; i < 5; i++)
+                {
+                    server.EntMan.EventBus.QueueEvent(EventSource.Local, new TickErrorTestEvent(i, true));
+                }
+
+                server.EntMan.TickUpdate(0.05f, noPredictions: false, histogram: null);
+            }
+
+            root.RemoveHandler(log);
+            var errors = log.CaughtLogs.Where(l => l.Level >= LogEventLevel.Error).Select(l => l.RenderMessage()).ToArray();
+            Assert.That(errors, Has.Length.EqualTo(1));
+            Assert.That(errors[0], Does.Contain(nameof(TickErrorTestEvent)));
+        });
+    }
+
     private async Task<ServerIntegrationInstance> Setup()
     {
         // The errors are logged on purpose.
@@ -94,6 +146,8 @@ internal sealed partial class TickErrorTestComponent : Component
 internal sealed partial class TickErrorTestSystem : EntitySystem
 {
     public readonly List<int> Received = new();
+    public bool Requeue;
+    public int ThrowsLeft;
 
     public override void Initialize()
     {
@@ -105,7 +159,13 @@ internal sealed partial class TickErrorTestSystem : EntitySystem
     private void OnEvent(TickErrorTestEvent ev)
     {
         if (ev.Throw)
+        {
+            // Bounded, so that the test ends without the fix as well.
+            if (Requeue && --ThrowsLeft > 0)
+                EntityManager.EventBus.QueueEvent(EventSource.Local, ev);
+
             throw new InvalidOperationException("Test exception in a queued event");
+        }
 
         Received.Add(ev.Index);
     }

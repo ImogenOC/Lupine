@@ -8,6 +8,7 @@ using Robust.Shared.GameObjects;
 using Robust.Shared.Log;
 using Robust.Shared.Map;
 using Robust.Shared.Player;
+using Serilog.Events;
 
 namespace Robust.UnitTesting.Server.GameStates;
 
@@ -94,6 +95,40 @@ public sealed class PvsChunkErrorTest : RobustIntegrationTest
         var added = await SpawnNextTo(server, player);
         await RunTicksSync(server, client, 10);
         Assert.That(Holds(client, server, added));
+    }
+
+    /// <summary>
+    /// A chunk that can't be built is tried again every tick, but logged once.
+    /// </summary>
+    [Test]
+    public async Task RepeatedFailureIsLoggedOnce()
+    {
+        await using var pair = await StartPair();
+        var (client, server) = pair;
+        var (player, session) = await Join(client, server);
+        var pvs = server.System<PvsSystem>();
+        var root = server.ResolveDependency<ILogManager>().RootSawmill;
+        var log = new LogCatcher();
+
+        await server.WaitAssertion(() =>
+        {
+            var chunk = GetChunk(pvs, session, player);
+            var children = chunk.Children;
+            root.AddHandler(log);
+
+            for (var i = 0; i < 5; i++)
+            {
+                chunk.MarkDirty();
+                chunk.Children = null!;
+                pvs.GetVisibleChunks();
+                pvs.ProcessVisibleChunks();
+            }
+
+            root.RemoveHandler(log);
+            chunk.Children = children;
+        });
+
+        Assert.That(log.CaughtLogs.Count(l => l.Level >= LogEventLevel.Error), Is.EqualTo(1));
     }
 
     /// <summary>

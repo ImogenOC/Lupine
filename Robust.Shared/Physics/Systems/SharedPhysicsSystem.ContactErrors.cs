@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Log;
 using Robust.Shared.Physics.Components;
@@ -15,43 +14,19 @@ public abstract partial class SharedPhysicsSystem
      * physics step for every map. The client still throws, and its game state code deals with it.
      */
 
-    /// <summary>How long a pair that threw stays out of the log, as a moving one throws every step.</summary>
-    private static readonly TimeSpan ContactErrorWindow = TimeSpan.FromMinutes(1);
-
-    /// <summary>Most pairs logged in one window, as a broken handler throws for everything it meets.</summary>
-    private const int MaxLoggedContactErrors = 20;
-
-    private readonly HashSet<(EntityUid, EntityUid)> _loggedContactErrors = new();
-    private TimeSpan _contactErrorWindowEnd;
-    private int _unloggedContactErrors;
+    /// <summary>A moving pair throws every step, and a broken handler throws for everything it meets.</summary>
+    private readonly WindowedLogLimit<(EntityUid, EntityUid)> _contactErrorLimit = new("collision exceptions");
 
     internal bool ContainContactErrors => _netMan.IsServer;
 
     /// <summary>
-    /// Logs an exception thrown while handling a pair of entities, once per pair in each window.
+    /// Logs an exception thrown while handling a pair of entities.
     /// </summary>
     internal void LogContactError(Exception e, EntityUid uidA, EntityUid uidB)
     {
-        var now = _gameTiming.RealTime;
-        if (now >= _contactErrorWindowEnd)
-        {
-            var unlogged = _unloggedContactErrors;
-            _contactErrorWindowEnd = now + ContactErrorWindow;
-            _loggedContactErrors.Clear();
-            _unloggedContactErrors = 0;
-
-            if (unlogged > 0)
-                Log.Error($"{unlogged} more collision exceptions were not logged.");
-        }
-
         var pair = uidA.Id < uidB.Id ? (uidA, uidB) : (uidB, uidA);
-        if (_loggedContactErrors.Count >= MaxLoggedContactErrors || !_loggedContactErrors.Add(pair))
-        {
-            _unloggedContactErrors++;
-            return;
-        }
-
-        Log.Log(LogLevel.Error, e, $"Caught exception while colliding {ToPrettyString(uidA)} with {ToPrettyString(uidB)}.");
+        if (_contactErrorLimit.ShouldLog(Log, _gameTiming.RealTime, pair))
+            Log.Log(LogLevel.Error, e, $"Caught exception while colliding {ToPrettyString(uidA)} with {ToPrettyString(uidB)}.");
     }
 
     /// <summary>
