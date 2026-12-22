@@ -49,8 +49,18 @@ internal sealed partial class PvsSystem
         // Forced overrides do not respect visibility masks, so we set all bits.
         var mask = -1;
 
+        // Lupine: nothing is carried over when the last state is already acked, as it is when it went reliably. Upstream
+        // counts it anyway, which would hold back new entities on every other state.
+        var lastStateAcked = session.FromTick.Value + 1 >= _gameTiming.CurTick.Value;
+
         // Ignore PVS budgets
-        session.Budget = new() {NewLimit = int.MaxValue, EnterLimit = int.MaxValue};
+        session.Budget = new()
+        {
+            NewLimit = int.MaxValue,
+            EnterLimit = int.MaxValue,
+            UnackedEnterLimit = int.MaxValue,
+            UnackedEnterCarried = lastStateAcked ? 0 : session.LastEnteringSent,
+        };
 
         var fromTick = session.FromTick;
 

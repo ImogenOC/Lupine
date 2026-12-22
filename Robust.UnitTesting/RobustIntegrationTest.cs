@@ -852,6 +852,9 @@ namespace Robust.UnitTesting
                     (CVars.SysGCCollectStart.Name, "false"),
                     (RTCVars.FailureLogLevel.Name, (Options?.FailureLogLevel ?? RTCVars.FailureLogLevel.DefaultValue).ToString()),
 
+                    // Lupine: tests run the server on for minutes of ticks without their client.
+                    (CVars.NetPvsAckTimeout.Name, "0"),
+
                     (CVars.ResCheckBadFileExtensions.Name, "false")
                 });
 

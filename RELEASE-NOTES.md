@@ -43,21 +43,64 @@ END TEMPLATE-->
 
 ### Bugfixes
 
-*None yet*
+* PVS no longer resends every visible entity each tick to clients whose acks take more than 20 ticks to arrive.
 
 ### Other
 
-*None yet*
+* Game states now only include entity deletions the player hasn't acked yet instead of every deletion since the highest ping player's last ack. Full states also no longer include deletions.
 
 ### Internal
 
 *None yet*
 
 
-## 299.0.2
+## 299.2.2
+
+### New features
+
+* Added the `toolshed.max_input_length` CVar (default 4096) to limit the length of Toolshed commands and autocomplete requests sent by players. The server console and session-less invocations are not limited.
+
+### Bugfixes
+
+* Fixed deeply nested Toolshed expressions overflowing the stack and crashing the server, and nested block commands like `map` taking exponential time to parse. The parser now limits nesting depth and total parse work.
 
 
-## 299.0.1
+## 299.2.1
+
+### Bugfixes
+
+* Increased unreliable input buffer to avoid any getting stalled in the roundtrip.
+
+
+## 299.2.0
+
+### Bugfixes
+
+* Fixed reconnecting without restarting the game leaving the client replaying stale inputs from the old connection.
+* Mouse clicks in web views now carry the Shift, Ctrl and Alt keys, so pages see `shiftKey`, `ctrlKey` and `altKey` on them.
+* Fix SplitContainer not measuring properly.
+
+### Other
+
+* Raised the default `net.pvs_unacked_enter_budget` from 250 to 500. This should cover up to 330ms ping with the same pop-in rate as before unreliable states.
+
+
+## 299.1.0
+
+### New features
+
+* Input commands are now sent unreliably with every command the server hasn't acknowledged repeated each tick, instead of once over a reliable channel. A lost packet now costs one tick instead of a resend round trip which stops your own character rubber-banding on lossy connections. Set `net.input_redundant` to false to go back to reliable inputs.
+* Predictive events can opt into the same treatment with `[RedundantPredictiveEvent]`; they are sent with the input commands and repeated until acknowledged. Meant for events raised every tick like, inputs.
+* Added `net.pvs_unacked_enter_budget` (default 250): the most entering entities a client can queue while waiting for an ack in high load / ping situations.
+
+### Bugfixes
+
+* The server now only acknowledges a client message sequence once every earlier one has been processed.
+* Cache soundfonts to avoid re-parsing packaged ones and stalling the game thread.
+
+### Internal
+
+* Reduce PVS lock-contention over `RobustSerializer` stats.
 
 
 ## 299.0.0

@@ -138,15 +138,16 @@ internal sealed partial class PvsSystem
         {
             var session = _pvs._sessions[index];
 
-            // One at a time, or a session that throws takes the rest of its batch along.
+            // One batch gathers for two sessions, so a throw would take the other one's view along.
             try
             {
                 _pvs.GatherSessionChunks(session);
             }
             catch (Exception e)
             {
-                _pvs.Log.Log(LogLevel.Error, e, $"Caught exception while gathering visible chunks for {session.Session}.");
+                // No state is built from half a view; see SerializeSessionState.
                 session.GatherFailed = true;
+                _pvs.Log.Log(LogLevel.Error, e, $"Caught exception while gathering chunks for {session.Session}.");
             }
         }
     }

@@ -10,7 +10,7 @@ namespace Robust.Shared.Network
 {
     public partial class NetManager
     {
-        private sealed class NetChannel : INetChannel
+        private sealed class NetChannel : INetChannel, IClientBudgetChannel
         {
             private readonly NetManager _manager;
             private readonly NetConnection _connection;
@@ -56,6 +56,37 @@ namespace Robust.Shared.Network
 
             public ChannelWriter<EncryptChannelItem>? EncryptionChannel;
             public Task? EncryptionChannelTask;
+
+            // Lupine: what this client has used of its budget; see NetManager.ClientBudget.cs. Game thread only.
+            public ClientBudget Budget;
+            public long BudgetLogged;
+            public long SampleStart;
+            public int SampleMessages;
+            public long SampleBytes;
+            public double SampleSeconds;
+            public int Errors;
+            public long ErrorsStart;
+
+            /// <summary>
+            /// Lupine: for each Lidgren channel, the message it waits to have acknowledged and for how many checks. Null
+            /// until something has had to wait; see NetManager.SendBacklog.cs.
+            /// </summary>
+            public (int WaitingFor, int Checks)[]? Backlog;
+
+            /// <inheritdoc />
+            public bool Refused { get; set; }
+
+            /// <inheritdoc />
+            public void AddHandlerTime(long elapsed)
+            {
+                _manager.AddHandlerTime(this, elapsed);
+            }
+
+            /// <inheritdoc />
+            public bool AddHandlerError()
+            {
+                return _manager.AddHandlerError(this);
+            }
 
             /// <summary>
             ///     Creates a new instance of a NetChannel.

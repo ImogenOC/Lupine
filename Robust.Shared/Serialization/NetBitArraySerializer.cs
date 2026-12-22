@@ -92,6 +92,10 @@ internal sealed class NetBitArraySerializer : IDynamicTypeSerializer
         serializer.DeserializeDirect<int[]>(stream, out var array); // m_array
         serializer.DeserializeDirect<int>(stream, out var length); // m_length
 
+        // Lupine: the length has to fit the array it came with. Setting Length allocates that many bits.
+        if (array == null || length < 0 || length > array.Length * 32L)
+            throw new InvalidDataException($"BitArray length {length} does not fit its {array?.Length ?? 0} ints.");
+
         value = new BitArray(array)
         {
             Length = length

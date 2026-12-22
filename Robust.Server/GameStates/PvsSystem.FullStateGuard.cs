@@ -49,4 +49,43 @@ internal sealed partial class PvsSystem
         channel.Disconnect("Your game stopped applying updates from the server. Please reconnect.");
         return true;
     }
+
+    /// <summary>
+    /// The wait once a client has had net.pvs_full_state_limit full states. A stock client asks again after 10 seconds,
+    /// so this is a little less: at 10, one that arrives slightly early would have to wait for the one after it.
+    /// </summary>
+    private static readonly TimeSpan FullStateSlowCooldown = TimeSpan.FromSeconds(9);
+
+    /// <summary>
+    /// Counts a full state that is about to be built, whatever tick the client asked from (that number is its own), and
+    /// says how long until the next one. A client that gets net.pvs_full_state_limit of them within
+    /// net.pvs_full_state_window seconds has to wait longer for the rest of that time. It isn't disconnected: a stock
+    /// client asks again each time it can't apply an entity's state, and it would come back to the same entity.
+    /// </summary>
+    private TimeSpan CountFullState(ICommonSession session, PvsSession pvsSession)
+    {
+        var limit = _configManager.GetCVar(CVars.NetPvsFullStateLimit);
+        if (limit <= 0)
+            return FullStateRequestCooldown;
+
+        var now = _gameTiming.RealTime;
+        var window = TimeSpan.FromSeconds(_configManager.GetCVar(CVars.NetPvsFullStateWindow));
+        if (pvsSession.FullStates == 0 || now - pvsSession.FullStateWindowStart > window)
+        {
+            pvsSession.FullStateWindowStart = now;
+            pvsSession.FullStates = 0;
+        }
+
+        pvsSession.FullStates++;
+        if (pvsSession.FullStates < limit)
+            return FullStateRequestCooldown;
+
+        if (pvsSession.FullStates == limit)
+        {
+            Log.Warning($"Client {session} requested {limit} full states within {window.TotalSeconds} s; it now gets one " +
+                        $"every {FullStateSlowCooldown.TotalSeconds} s at most.");
+        }
+
+        return FullStateSlowCooldown;
+    }
 }
