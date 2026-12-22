@@ -2,7 +2,6 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Linq;
 using System.Text;
 using Robust.Shared.IoC;
 using Robust.Shared.Log;
@@ -13,20 +12,31 @@ namespace Robust.Shared.Exceptions
     {
         [Dependency] private ILogManager _logManager = default!;
 
-        private readonly Dictionary<Type, List<LoggedException>> exceptions = new();
+        /// <summary>Lupine: exceptions kept for <see cref="Display"/>. They hold on to whatever they refer to.</summary>
+        internal const int MaxKept = 1000;
+
+        // Lupine: queues, so the oldest one goes when there are too many. _order has the type of each, oldest first.
+        private readonly Dictionary<Type, Queue<LoggedException>> exceptions = new();
+        private readonly Queue<Type> _order = new();
         private ISawmill _sawmill = default!;
 
-        public int ExceptionCount => exceptions.Values.Sum(l => l.Count);
+        /// <inheritdoc />
+        public int ExceptionCount { get; private set; }
 
         public void LogException(Exception exception, string? catcher=null)
         {
             if (!exceptions.TryGetValue(exception.GetType(), out var list))
             {
-                list = new List<LoggedException>();
+                list = new Queue<LoggedException>();
                 exceptions[exception.GetType()] = list;
             }
 
-            list.Add(new LoggedException(exception, DateTime.Now, catcher));
+            list.Enqueue(new LoggedException(exception, DateTime.Now, catcher));
+            _order.Enqueue(exception.GetType());
+            ExceptionCount++;
+
+            if (_order.Count > MaxKept)
+                exceptions[_order.Dequeue()].Dequeue();
 
             if (catcher != null)
             {
@@ -41,8 +51,14 @@ namespace Robust.Shared.Exceptions
         public string Display()
         {
             var ret = new StringBuilder();
+            if (ExceptionCount > MaxKept)
+                ret.AppendLine($"{ExceptionCount} exceptions, of which the last {MaxKept} are kept");
+
             foreach (var (type, list) in exceptions)
             {
+                if (list.Count == 0) // Lupine
+                    continue;
+
                 ret.AppendLine($"{list.Count} exception {(exceptions[type].Count > 1 ? "s" : "")} {type}");
                 foreach (var logged in list)
                 {
@@ -98,6 +114,7 @@ namespace Robust.Shared.Exceptions
     [NotContentImplementable]
     public interface IRuntimeLog
     {
+        /// <summary>Exceptions logged so far, including ones no longer kept for <see cref="Display"/>.</summary>
         int ExceptionCount { get; }
 
         void LogException(Exception exception, string? catcher=null);

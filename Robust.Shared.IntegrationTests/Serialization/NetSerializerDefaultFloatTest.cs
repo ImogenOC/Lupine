@@ -1,6 +1,9 @@
-﻿using JetBrains.Annotations;
+using System.Numerics;
+using JetBrains.Annotations;
 using NUnit.Framework;
+using Robust.Shared.GameObjects;
 using Robust.Shared.IoC;
+using Robust.Shared.Map;
 using Robust.Shared.Maths;
 using Robust.Shared.Serialization;
 using Robust.UnitTesting.Shared;
@@ -108,6 +111,17 @@ internal sealed class NetSerializerDefaultFloatTest : OurRobustUnitTest
 
         return (double)(Half)_serializer.Deserialize<UnsafeHalf>(ms);
     }
+
+    [Test]
+    public void TestVector()
+    {
+        var ms = new MemoryStream();
+        _serializer.Serialize(ms, new Vector2(1, float.NaN));
+
+        ms.Position = 0;
+
+        Assert.That(_serializer.Deserialize<Vector2>(ms), Is.EqualTo(new Vector2(1, float.NaN)));
+    }
 }
 
 /// <summary>
@@ -201,5 +215,32 @@ internal sealed class NetSerializerSafeFloatTest : OurRobustUnitTest
         ms.Position = 0;
 
         return (double)(Half)_serializer.Deserialize<UnsafeHalf>(ms);
+    }
+
+    /// <summary>
+    /// Lupine: vectors, and the coordinates made of them, lose their NaN components and nothing else.
+    /// </summary>
+    [Test]
+    public void TestVectors()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(RoundTrip(new Vector2(1, float.NaN)), Is.EqualTo(new Vector2(1, 0)));
+            Assert.That(RoundTrip(new Vector2(-2.5f, float.PositiveInfinity)),
+                Is.EqualTo(new Vector2(-2.5f, float.PositiveInfinity)));
+            Assert.That(RoundTrip(new NetCoordinates(new NetEntity(5), new Vector2(float.NaN, 3))),
+                Is.EqualTo(new NetCoordinates(new NetEntity(5), new Vector2(0, 3))));
+            Assert.That(RoundTrip(new ScreenCoordinates(float.NaN, 4, new WindowId(1))),
+                Is.EqualTo(new ScreenCoordinates(0, 4, new WindowId(1))));
+        });
+    }
+
+
+    private T RoundTrip<T>(T value) where T : notnull
+    {
+        var ms = new MemoryStream();
+        _serializer.Serialize(ms, value);
+        ms.Position = 0;
+        return _serializer.Deserialize<T>(ms);
     }
 }

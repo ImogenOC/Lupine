@@ -17,6 +17,8 @@
 
   <ItemGroup>
     <Compile Include="CursedHorrorsBeyondOurWildestImagination.cs" />
+    <!-- Lupine -->
+    <Compile Include="NetConnectionBacklog.cs" />
 
     <Compile Include="Lidgren.Network\Lidgren.Network\**\*.cs">
      <Link>%(RecursiveDir)%(Filename)%(Extension)</Link>

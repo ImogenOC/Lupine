@@ -9,7 +9,10 @@ using NetSerializer;
 
 namespace Robust.Shared.Serialization;
 
-internal sealed class NetMathSerializer : IStaticTypeSerializer
+/// <param name="removeNan">
+/// Lupine: read NaN as 0, as <see cref="NetSafeFloatSerializer"/> does for single floats.
+/// </param>
+internal sealed class NetMathSerializer(bool removeNan = false) : IStaticTypeSerializer
 {
     public bool Handles(Type type)
     {
@@ -36,7 +39,7 @@ internal sealed class NetMathSerializer : IStaticTypeSerializer
     public MethodInfo GetStaticReader(Type type)
     {
         return typeof(NetMathSerializer)
-            .GetMethod(nameof(ReadFloatObject), BindingFlags.Static | BindingFlags.Public)!
+            .GetMethod(removeNan ? nameof(ReadSafeFloatObject) : nameof(ReadFloatObject), BindingFlags.Static | BindingFlags.Public)!
             .MakeGenericMethod(type);
     }
 
@@ -56,6 +59,17 @@ internal sealed class NetMathSerializer : IStaticTypeSerializer
         for (var i = 0; i < floatSpan.Length; i++)
         {
             Primitives.ReadPrimitive(stream, out floatSpan[i]);
+        }
+    }
+
+    /// <summary>Lupine: as <see cref="ReadFloatObject{T}"/>, with NaN read as 0.</summary>
+    public static void ReadSafeFloatObject<T>(Stream stream, out T value) where T : unmanaged
+    {
+        Unsafe.SkipInit(out value);
+        var floatSpan = MemoryMarshal.Cast<T, float>(new Span<T>(ref value));
+        for (var i = 0; i < floatSpan.Length; i++)
+        {
+            SafePrimitives.ReadPrimitive(stream, out floatSpan[i]);
         }
     }
 }

@@ -13,6 +13,7 @@ using Prometheus;
 using Robust.Shared.Configuration;
 using Robust.Shared.IoC;
 using Robust.Shared.Log;
+using Robust.Shared.Network.Messages.Transfer; // Lupine
 using Robust.Shared.Network.Transfer;
 using Robust.Shared.Player;
 using Robust.Shared.Profiling;
@@ -290,6 +291,7 @@ namespace Robust.Shared.Network
             if (isServer)
             {
                 _config.OnValueChanged(CVars.AuthMode, OnAuthModeChanged, invokeImmediately: true);
+                InitializeClientBudget(); // Lupine
             }
 
             _config.OnValueChanged(CVars.NetFakeLoss, _fakeLossChanged);
@@ -592,6 +594,7 @@ namespace Robust.Shared.Network
             if (IsServer)
             {
                 _config.UnsubValueChanged(CVars.AuthMode, OnAuthModeChanged);
+                ShutdownClientBudget(); // Lupine
             }
 
             _config.UnsubValueChanged(CVars.NetFakeLoss, _fakeLossChanged);
@@ -690,11 +693,11 @@ namespace Robust.Shared.Network
 
                         case NetIncomingMessageType.Data:
                             countDataProcessed += 1;
-                            recycle = DispatchNetMessage(msg, _preDecrypted[i]);
+                            recycle = DispatchWithinBudget(msg, _preDecrypted[i]); // Lupine
                             break;
 
                         case NetIncomingMessageType.StatusChanged:
-                            HandleStatusChanged(peer, msg);
+                            HandleStatusChangedCaught(peer, msg); // Lupine
                             break;
 
                         default:
@@ -728,6 +731,9 @@ namespace Robust.Shared.Network
                 stored += pStored;
                 */
             }
+
+            CheckSendBacklogs(); // Lupine
+            CheckLoginWaits(); // Lupine
 
             while (_toCleanNetPeers.TryDequeue(out var peer))
             {
@@ -1003,6 +1009,11 @@ namespace Robust.Shared.Network
                 return;
             }
 
+            // Lupine: the transfer socket connects on another thread, so its end of the handshake can get here after the
+            // disconnect has been handled. Nothing would ever end the session of a channel that is already gone.
+            if (!_channels.TryGetValue(sender, out var current) || current != channel)
+                return;
+
             _logger.Info("{ConnectionEndpoint}: Connected", channel.RemoteEndPoint);
 
             OnConnected(channel);
@@ -1204,6 +1215,10 @@ namespace Robust.Shared.Network
                 return true;
             }
 
+            // Lupine: before anything is read from it.
+            if (IsServer && !CountMessage(channel, entry, msg.LengthBytes))
+                return true;
+
             var type = entry.Type;
 
             var instance = (NetMessage) Activator.CreateInstance(type)!;
@@ -1240,7 +1255,8 @@ namespace Robust.Shared.Network
             }
             catch (Exception e)
             {
-                _logger.Error($"{msg.SenderConnection.RemoteEndPoint}: exception in message handler for {type.Name}:\n{e}");
+                if (!IsServer || channel.AddHandlerError()) // Lupine
+                    _logger.Error($"{msg.SenderConnection.RemoteEndPoint}: exception in message handler for {type.Name}:\n{e}");
             }
 
             return true;
@@ -1278,7 +1294,8 @@ namespace Robust.Shared.Network
             var data = new MessageData
             {
                 Type = typeof(T),
-                IsHandshake = (accept & NetMessageAccept.Handshake) != 0
+                IsHandshake = (accept & NetMessageAccept.Handshake) != 0,
+                IsTransfer = typeof(T) == typeof(MsgTransferData), // Lupine
             };
 
             _messages.Add(name, data);
@@ -1561,6 +1578,7 @@ namespace Robust.Shared.Network
         private sealed class MessageData
         {
             public bool IsHandshake;
+            public bool IsTransfer; // Lupine
             public Type Type = default!;
             public ProcessMessage? Callback;
         }

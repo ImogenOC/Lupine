@@ -20,7 +20,7 @@ internal sealed partial class PvsSystem
     ///     Invoked when a client ack message is received. Queues up for processing in parallel prior to sending game
     ///     state data.
     /// </summary>
-    private void OnClientAck(ICommonSession session, GameTick ackedTick)
+    internal void OnClientAck(ICommonSession session, GameTick ackedTick)
     {
         DebugTools.Assert(ackedTick < _gameTiming.CurTick);
         if (!PlayerData.TryGetValue(session, out var sessionData))
@@ -28,7 +28,10 @@ internal sealed partial class PvsSystem
 
         // Lupine: before the check below, which drops every ack older than a state that was sent reliably.
         if (ackedTick > sessionData.LastClientAck)
+        {
             sessionData.LastClientAck = ackedTick;
+            sessionData.AckWaitStart = _gameTiming.CurTick.Value; // See PvsSystem.AckGuard.cs.
+        }
 
         // Lupine: no lock. The send job no longer writes LastReceivedAck; it leaves a reliable send in ReliableAck,
         // which ProcessQueuedAcks merges in once that job is done.
@@ -152,8 +155,8 @@ internal sealed partial class PvsSystem
         // so each later state held all of them in full and a client that fell behind could not catch up.
         if (ackedEnts == null && !session.PreviouslySent.TryGetValue(ackedTick, out ackedEnts))
         {
-            // Lupine: session metrics. Older than the history (DirtyBufferSize ticks) unless already processed.
-            if (ackedTick.Value + DirtyBufferSize < _gameTiming.CurTick.Value)
+            // Lupine: session metrics. Older than the history (SentHistorySize ticks) unless already processed.
+            if (ackedTick.Value + (uint) SentHistorySize < _gameTiming.CurTick.Value)
                 CountMissedAck();
             return;
         }

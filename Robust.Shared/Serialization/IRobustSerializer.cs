@@ -76,6 +76,15 @@ namespace Robust.Shared.Serialization
 
     internal interface IRobustSerializerInternal : IRobustSerializer
     {
+        /// <summary>
+        /// Lupine: refuse sets and dictionaries with more than <see cref="NetLimitedCollectionSerializer.MaxKeys"/>
+        /// keys. For servers, which read what clients send; the other side need not have it set.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown if set after the serializer has already been initialized.
+        /// </exception>
+        bool LimitReadCollections { get; set; }
+
         Dictionary<Type, uint> GetTypeMap();
 
         long LargestObjectSerializedBytes { get; }

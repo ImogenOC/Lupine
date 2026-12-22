@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic; // Lupine
 using System.Collections.Immutable;
 using System.Linq;
 using System.Net;
@@ -12,6 +13,7 @@ using Robust.Shared.Log;
 using Robust.Shared.Network.Messages.Handshake;
 using Robust.Shared.Utility;
 using SpaceWizards.Sodium;
+using Stopwatch = System.Diagnostics.Stopwatch; // Lupine
 
 namespace Robust.Shared.Network
 {
@@ -41,7 +43,7 @@ namespace Robust.Shared.Network
                 _logger.Verbose($"{connection.RemoteEndPoint}: Starting handshake with peer ");
 
                 _logger.Verbose($"{connection.RemoteEndPoint}: Awaiting MsgLoginStart");
-                var incPacket = await AwaitData(connection);
+                var incPacket = await AwaitLoginData(connection); // Lupine: with a time limit
 
                 var msgLogin = new MsgLoginStart();
                 msgLogin.ReadFromBuffer(incPacket, _serializer);
@@ -97,7 +99,7 @@ namespace Robust.Shared.Network
                     _logger.Verbose(
                         $"{connection.RemoteEndPoint}: Awaiting MsgEncryptionResponse");
 
-                    incPacket = await AwaitData(connection);
+                    incPacket = await AwaitLoginData(connection); // Lupine
 
                     var msgEncResponse = new MsgEncryptionResponse();
                     msgEncResponse.ReadFromBuffer(incPacket, _serializer);
@@ -330,6 +332,51 @@ namespace Robust.Shared.Network
                 connection.Disconnect("Unknown server error occured during handshake.");
                 _logger.Error("Exception during handshake with peer {0}:\n{1}",
                     NetUtility.ToHexString(connection.RemoteUniqueIdentifier), e);
+            }
+        }
+
+        /// <summary>
+        /// Lupine: when the server began to wait for a login message of each connection that owes it one. Without a time
+        /// limit such a connection keeps its slot for as long as it answers pings.
+        /// </summary>
+        private readonly Dictionary<NetConnection, long> _loginWaits = new();
+
+        private async Task<NetIncomingMessage> AwaitLoginData(NetConnection connection)
+        {
+            _loginWaits[connection] = Stopwatch.GetTimestamp();
+            try
+            {
+                return await AwaitData(connection);
+            }
+            finally
+            {
+                _loginWaits.Remove(connection);
+            }
+        }
+
+        /// <summary>
+        /// Lupine: disconnects connections that have owed a login message for too long. Runs once everything that arrived
+        /// has been handled, so one that came while the server stood still counts. Time the server itself takes, for the
+        /// auth server or the database, isn't counted at all.
+        /// </summary>
+        private void CheckLoginWaits()
+        {
+            if (_loginWaits.Count == 0)
+                return;
+
+            var timeout = _config.GetCVar(CVars.NetLoginTimeout);
+            if (timeout <= 0)
+                return;
+
+            foreach (var (connection, start) in _loginWaits)
+            {
+                // Not awaited any more: the message is here, and only its continuation still has to run.
+                if (Stopwatch.GetElapsedTime(start).TotalSeconds < timeout || !_awaitingData.ContainsKey(connection))
+                    continue;
+
+                _logger.Info($"{connection.RemoteEndPoint}: sent no login within {timeout} s, disconnecting");
+                _loginWaits.Remove(connection);
+                connection.Disconnect("Your game took too long to log in. Please reconnect.");
             }
         }
 

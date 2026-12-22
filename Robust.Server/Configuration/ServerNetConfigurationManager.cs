@@ -37,6 +37,7 @@ internal sealed partial class ServerNetConfigurationManager : NetConfigurationMa
     private void PeerDisconnected(object? sender, NetDisconnectedArgs e)
     {
         _replicatedCVars.Remove(e.Channel);
+        DropMessages(e.Channel); // Lupine
     }
 
     /// <inheritdoc />
@@ -108,29 +109,32 @@ internal sealed partial class ServerNetConfigurationManager : NetConfigurationMa
 
         using var _ = Lock.ReadGuard();
 
+        // Lupine: one line for the whole message, which can name thousands.
+        var ignored = 0;
+        string? firstIgnored = null;
+
         foreach (var (name, value) in networkedVars)
         {
-            if (!_configVars.TryGetValue(name, out var cVar))
+            // Lupine: with the type checked too. GetClientCVar casts the value, so a wrong one threw in whatever read it,
+            // often while going over every player.
+            var reason = !_configVars.TryGetValue(name, out var cVar) ? "unknown"
+                : !cVar.Registered ? "unregistered"
+                : (cVar.Flags & CVar.REPLICATED) == 0 ? "un-replicated"
+                : cVar.Type != value.GetType() ? "wrongly typed"
+                : null;
+
+            if (reason != null)
             {
-                Sawmill.Warning($"{msgChannel} tried to replicate an unknown CVar '{name}.'");
+                ignored++;
+                firstIgnored ??= $"{reason} CVar '{name}'";
                 continue;
             }
 
-            if (!cVar.Registered)
-            {
-                Sawmill.Warning($"{msgChannel} tried to replicate an unregistered CVar '{name}.'");
-                continue;
-            }
-
-            if ((cVar.Flags & CVar.REPLICATED) != 0)
-            {
-                clientCVars[name] = value;
-                Sawmill.Debug($"name={name}, val={value}");
-            }
-            else
-            {
-                Sawmill.Warning($"{msgChannel} tried to replicate an un-replicated CVar '{name}.'");
-            }
+            clientCVars[name] = value;
+            Sawmill.Debug($"name={name}, val={value}");
         }
+
+        if (firstIgnored != null)
+            Sawmill.Warning($"{msgChannel} tried to replicate {ignored} CVars that were ignored, the first: {firstIgnored}.");
     }
 }
