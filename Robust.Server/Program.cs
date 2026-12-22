@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Robust.Server.Log;
 using Robust.Shared.ContentPack;
 using Robust.Shared.IoC;
 using Robust.Shared.Log;
@@ -102,8 +103,8 @@ namespace Robust.Server
             }
 
             var mgr = deps.Resolve<ILogManager>();
-            var handler = new ConsoleLogHandler();
-            mgr.RootSawmill.AddHandler(handler);
+            // Lupine: the console is written by one thread, so nothing that logs waits for it (log.writer_thread).
+            QueuedConsoleLogHandler.Install(mgr.RootSawmill);
             mgr.GetSawmill("res.typecheck").Level = LogLevel.Info;
             mgr.GetSawmill("go.sys").Level = LogLevel.Info;
             mgr.GetSawmill("loc").Level = LogLevel.Error;
@@ -133,7 +134,7 @@ namespace Robust.Server
                 catch (ObjectDisposedException)
                 {
                     // Avoid eating the exception if it's during shutdown and the sawmill is already gone.
-                    System.Console.WriteLine($"UnhandledException but sawmill is disposed! {message}");
+                    QueuedConsoleLogHandler.WriteLineUnqueued($"UnhandledException but sawmill is disposed! {message}");
                 }
             };
 
@@ -147,7 +148,7 @@ namespace Robust.Server
                 catch (ObjectDisposedException)
                 {
                     // Avoid eating the exception if it's during shutdown and the sawmill is already gone.
-                    System.Console.WriteLine($"UnobservedTaskException but sawmill is disposed! {args.Exception}");
+                    QueuedConsoleLogHandler.WriteLineUnqueued($"UnobservedTaskException but sawmill is disposed! {args.Exception}");
                 }
 #if EXCEPTION_TOLERANCE
                 args.SetObserved(); // don't crash

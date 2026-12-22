@@ -1115,6 +1115,13 @@ namespace Robust.Shared
         public static readonly CVarDef<bool> LogRuntimeLog =
             CVarDef.Create("log.runtimelog", true, CVar.ARCHIVE | CVar.SERVERONLY);
 
+        /// <summary>
+        /// Lupine: write the console and the log file from one background thread, so a thread that logs never waits for
+        /// them. When false, the logging thread writes to them itself, as the stock server does. Read at startup only.
+        /// </summary>
+        public static readonly CVarDef<bool> LogWriterThread =
+            CVarDef.Create("log.writer_thread", true, CVar.ARCHIVE | CVar.SERVERONLY);
+
         /*
          * Light
          */
