@@ -78,8 +78,9 @@ internal sealed partial class PvsSystem
 
         foreach (var (component, retry) in _stateRetries)
         {
-            // Gone, or it has not failed since it was tried.
-            if (component.Deleted || !retry.Waiting && curTick > retry.Due + retry.Wait)
+            // Gone, or it has not failed for a while since it was tried. Not sooner: if only deltas fail, the full state
+            // works and the next failure comes a few ticks later.
+            if (component.Deleted || !retry.Waiting && curTick > retry.Due + MaxStateRetryTicks)
             {
                 _stateRetries.Remove(component);
                 continue;

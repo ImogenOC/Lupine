@@ -7,6 +7,7 @@ using Robust.Shared.GameStates;
 using Robust.Shared.Log;
 using Robust.Shared.Map;
 using Robust.Shared.Serialization.Manager.Attributes;
+using Robust.Shared.Timing;
 using Robust.Shared.ViewVariables;
 
 namespace Robust.UnitTesting.Shared.GameState;
@@ -100,6 +101,28 @@ internal sealed class ComponentStateErrorTest : RobustIntegrationTest
         Assert.That(comp.Thrown, Is.InRange(3, 40));
     }
 
+    /// <summary>
+    /// A handler that only throws for deltas makes every full state work. Those must not start the wait over, or the
+    /// component is sent whole every few ticks for ever.
+    /// </summary>
+    [Test]
+    public async Task ComponentThatOnlyFailsDeltasIsSentWholeLessOften()
+    {
+        await using var pair = await StartPair();
+        var (client, server) = pair;
+        var uid = await Setup(client, server);
+
+        DeltaStateErrorTestComponent comp = default!;
+        await server.WaitPost(() => comp = server.EntMan.AddComponent<DeltaStateErrorTestComponent>(uid));
+        for (var i = 0; i < 150; i++)
+        {
+            await server.WaitPost(() => server.EntMan.Dirty(uid, comp));
+            await RunTicksSync(server, client, 1);
+        }
+
+        Assert.That(comp.SentWhole, Has.Count.InRange(3, 12));
+    }
+
     private Task<ConnectedIntegrationPair> StartPair()
     {
         // The errors are logged on purpose; these tests are about what the client still gets.
@@ -163,4 +186,28 @@ public sealed partial class ComponentStateErrorTestComponent : Component
 
     public bool Throw;
     public int Thrown;
+}
+
+[RegisterComponent, NetworkedComponent]
+public sealed partial class DeltaStateErrorTestComponent : Component
+{
+    /// <summary>The creation ticks it had when a full state was made.</summary>
+    public readonly HashSet<GameTick> SentWhole = new();
+}
+
+public sealed partial class DeltaStateErrorTestSystem : EntitySystem
+{
+    public override void Initialize()
+    {
+        base.Initialize();
+        SubscribeLocalEvent<DeltaStateErrorTestComponent, ComponentGetState>(OnGetState);
+    }
+
+    private void OnGetState(Entity<DeltaStateErrorTestComponent> ent, ref ComponentGetState args)
+    {
+        if (args.FromTick > ent.Comp.CreationTick)
+            throw new InvalidOperationException("Test exception while getting a delta state");
+
+        ent.Comp.SentWhole.Add(ent.Comp.CreationTick);
+    }
 }
