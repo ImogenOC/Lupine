@@ -108,7 +108,7 @@ namespace Robust.Shared.Serialization
                 CustomTypeSerializers = new[]
                 {
                     MappedStringSerializer.TypeSerializer,
-                    new NetMathSerializer(),
+                    new NetMathSerializer((_floatFlags & SerializerFloatFlags.RemoveReadNan) != 0), // Lupine: also in vectors
                     new NetBitArraySerializer(),
                     new NetComponentDeltaStateSerializer(),
                     new NetFormattedStringSerializer(),

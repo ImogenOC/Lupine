@@ -33,6 +33,9 @@ internal sealed class ServerNetManagerHarness : IDisposable
     /// <summary>What the server waits for before a connection counts as complete.</summary>
     public Task TransferHandshake = Task.CompletedTask;
 
+    /// <summary>What the server's serializer is set to.</summary>
+    public SerializerFloatFlags FloatFlags;
+
     /// <summary>Errors and warnings the server logged.</summary>
     public readonly List<(LogLevel Level, string Message)> Log = new();
 
@@ -51,6 +54,7 @@ internal sealed class ServerNetManagerHarness : IDisposable
 
         var serializer = new Mock<IRobustSerializer>();
         serializer.Setup(s => s.Handshake(It.IsAny<INetChannel>())).Returns(Task.CompletedTask);
+        serializer.SetupGet(s => s.FloatFlags).Returns(() => FloatFlags);
         var transfer = new Mock<ITransferManager>();
         transfer.Setup(t => t.ServerHandshake(It.IsAny<INetChannel>())).Returns(() => TransferHandshake);
 
@@ -123,6 +127,17 @@ internal sealed class ServerNetManagerHarness : IDisposable
             Client.SendMessage(message, NetDeliveryMethod.ReliableOrdered);
         }
 
+        Client.FlushSendQueue();
+    }
+
+    /// <summary>Sends a message as a stock client would write it.</summary>
+    public void Send(NetMessage message)
+    {
+        Assert.That(Server.StringTable.TryFindStringId(message.MsgName, out var id));
+        var packet = Client.CreateMessage();
+        packet.Write((byte) id);
+        message.WriteToBuffer(packet, new Mock<IRobustSerializer>().Object);
+        Client.SendMessage(packet, NetDeliveryMethod.ReliableOrdered);
         Client.FlushSendQueue();
     }
 

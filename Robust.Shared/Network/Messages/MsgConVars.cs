@@ -75,6 +75,17 @@ namespace Robust.Shared.Network.Messages
                         throw new ArgumentOutOfRangeException(nameof(value), valType, $"CVar {name} is not of a valid CVar type!");
                 }
 
+                // Lupine: these don't go through the serializer, which would have done it.
+                if ((serializer.FloatFlags & SerializerFloatFlags.RemoveReadNan) != 0)
+                {
+                    value = value switch
+                    {
+                        float.NaN => 0f,
+                        double.NaN => 0d,
+                        _ => value,
+                    };
+                }
+
                 NetworkedVars.Add((name, value));
             }
         }
