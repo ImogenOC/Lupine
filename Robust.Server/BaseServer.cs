@@ -351,6 +351,10 @@ namespace Robust.Server
             // HAS to happen after content gets loaded.
             // Else the content types won't be included.
             // TODO: solve this properly.
+            // Lupine
+            if (_serializer is IRobustSerializerInternal serializer)
+                serializer.LimitReadCollections = _config.GetCVar(CVars.NetClientCollectionLimit);
+
             _serializer.Initialize();
 
             _loc.Initialize();

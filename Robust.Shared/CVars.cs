@@ -492,6 +492,21 @@ namespace Robust.Shared
             CVarDef.Create("net.client_budget_burst", 30f, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
+        /// Lupine: the most bytes one message from a client may have, transfers left out; Lidgren allows 16 MiB. Enforced
+        /// like the budget. It has to leave room for the pictures and character art that games have clients send. 0 turns
+        /// this off.
+        /// </summary>
+        public static readonly CVarDef<int> NetClientMessageMaxBytes =
+            CVarDef.Create("net.client_message_max_bytes", 4 * 1024 * 1024, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: whether the server refuses sets and dictionaries from clients with more than 4,096 keys, which can be
+        /// chosen to take very long to read. A client that sends one is disconnected. Read once, at startup.
+        /// </summary>
+        public static readonly CVarDef<bool> NetClientCollectionLimit =
+            CVarDef.Create("net.client_collection_limit", true, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
         /// Lupine: exceptions one client's messages may cause within ten seconds. Past that the rest are counted
         /// (robust_net_client_handler_errors_total) but not logged, and with <see cref="NetClientBudgetEnforce"/> the
         /// client is disconnected. 0 turns this off.

@@ -24,6 +24,7 @@ public sealed partial class NetManager
         OverBudget.WithLabels("bytes"),
         OverBudget.WithLabels("transfer"),
         OverBudget.WithLabels("time"),
+        OverBudget.WithLabels("size"),
     };
 
     private static readonly Histogram ClientMessages = Metrics.CreateHistogram(
@@ -62,6 +63,7 @@ public sealed partial class NetManager
         _config.OnValueChanged(CVars.NetClientBudgetTransferBytes, ClientBudgetChanged);
         _config.OnValueChanged(CVars.NetClientBudgetTime, ClientBudgetChanged);
         _config.OnValueChanged(CVars.NetClientBudgetBurst, ClientBudgetChanged);
+        _config.OnValueChanged(CVars.NetClientMessageMaxBytes, ClientBudgetChanged);
         UpdateClientBudget();
     }
 
@@ -73,6 +75,7 @@ public sealed partial class NetManager
         _config.UnsubValueChanged(CVars.NetClientBudgetTransferBytes, ClientBudgetChanged);
         _config.UnsubValueChanged(CVars.NetClientBudgetTime, ClientBudgetChanged);
         _config.UnsubValueChanged(CVars.NetClientBudgetBurst, ClientBudgetChanged);
+        _config.UnsubValueChanged(CVars.NetClientMessageMaxBytes, ClientBudgetChanged);
     }
 
     private void ClientBudgetChanged(bool _) => UpdateClientBudget();
@@ -87,6 +90,7 @@ public sealed partial class NetManager
         _budgetLimits.TransferBytes = _config.GetCVar(CVars.NetClientBudgetTransferBytes);
         _budgetLimits.Seconds = _config.GetCVar(CVars.NetClientBudgetTime);
         _budgetLimits.BurstSeconds = _config.GetCVar(CVars.NetClientBudgetBurst);
+        _budgetLimits.MessageBytes = _config.GetCVar(CVars.NetClientMessageMaxBytes);
     }
 
     /// <summary>Handles a data packet and counts the time it took towards its client's budget.</summary>

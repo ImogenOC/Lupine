@@ -29,6 +29,7 @@ namespace Robust.Shared.Serialization
         private HashSet<Type> _serializableTypes = default!;
         private bool _initialized;
         private SerializerFloatFlags _floatFlags;
+        private bool _limitReadCollections; // Lupine
 
         private static Type[] AlwaysNetSerializable => new[]
         {
@@ -67,6 +68,19 @@ namespace Robust.Shared.Serialization
                     throw new InvalidOperationException("Already initialized!");
 
                 _floatFlags = value;
+            }
+        }
+
+        /// <inheritdoc />
+        public bool LimitReadCollections
+        {
+            get => _limitReadCollections;
+            set
+            {
+                if (_initialized)
+                    throw new InvalidOperationException("Already initialized!");
+
+                _limitReadCollections = value;
             }
         }
 
@@ -125,6 +139,10 @@ namespace Robust.Shared.Serialization
                     new NetSafeFloatSerializer()
                 ];
             }
+
+            // Lupine
+            if (_limitReadCollections)
+                settings.CustomTypeSerializers = [..settings.CustomTypeSerializers, new NetLimitedCollectionSerializer()];
 
             _serializer = new Serializer(types, settings);
             _serializableTypes = new HashSet<Type>(_serializer.GetTypeMap().Keys);

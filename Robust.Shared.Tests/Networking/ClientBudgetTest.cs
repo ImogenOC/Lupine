@@ -19,6 +19,7 @@ internal sealed class ClientBudgetTest
         TransferBytes = CVars.NetClientBudgetTransferBytes.DefaultValue,
         Seconds = CVars.NetClientBudgetTime.DefaultValue,
         BurstSeconds = CVars.NetClientBudgetBurst.DefaultValue,
+        MessageBytes = CVars.NetClientMessageMaxBytes.DefaultValue,
     };
 
     private static long Ticks(double seconds) => (long) (seconds * Stopwatch.Frequency);
@@ -91,6 +92,16 @@ internal sealed class ClientBudgetTest
         Assert.That(budget.Messages, Is.Zero);
         Assert.That(budget.Bytes, Is.Zero);
         Assert.That(budget.AddMessage(Ticks(1), 300_000_000, true, Defaults), Is.EqualTo(ClientLimit.Transfer));
+    }
+
+    [Test]
+    [TestCase(2 * 1024 * 1024, false)] // Twice the largest picture or body art Wolfgate has clients send.
+    [TestCase(4 * 1024 * 1024 + 1, true)]
+    public void OneMessageHasALimitOnItsSize(int bytes, bool over)
+    {
+        var budget = new ClientBudget();
+        Assert.That(budget.AddMessage(Ticks(1), bytes, false, Defaults),
+            Is.EqualTo(over ? ClientLimit.Size : ClientLimit.None));
     }
 
     [Test]

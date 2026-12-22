@@ -40,6 +40,9 @@ internal struct ClientBudget
         Messages++;
         Bytes += bytes;
 
+        if (limits.MessageBytes > 0 && bytes > limits.MessageBytes)
+            return ClientLimit.Size;
+
         if (limits.Over(Messages, limits.Messages))
             return ClientLimit.Messages;
 
@@ -78,6 +81,9 @@ internal sealed class ClientBudgetLimits
     public double Seconds;
     public double BurstSeconds;
 
+    /// <summary>The most bytes one message may have.</summary>
+    public int MessageBytes;
+
     public bool Over(double used, double perSecond)
     {
         return perSecond > 0 && used > perSecond * BurstSeconds;
@@ -92,6 +98,7 @@ internal enum ClientLimit : byte
     Bytes,
     Transfer,
     Time,
+    Size,
 }
 
 /// <summary>Lupine: a server's channel to a client, for code that handles its messages outside the net manager.</summary>
