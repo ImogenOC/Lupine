@@ -1,7 +1,11 @@
+using System.Collections;
 using System.Collections.Immutable;
 using System.Numerics;
 using NetSerializer;
 using NUnit.Framework;
+using NUnit.Framework.Constraints;
+using Robust.Shared.GameObjects;
+using Robust.Shared.Maths;
 using Robust.Shared.Serialization;
 
 namespace Robust.Shared.Tests.Serialization;
@@ -63,8 +67,10 @@ internal sealed class NetSerializerServerReadersTest
     {
         var sent = Write(Client, value);
         Assert.That(Write(Server, value), Is.EqualTo(sent));
-        Assert.That(Server.Deserialize(new MemoryStream(sent)), Is.EqualTo(value));
-        Assert.That(Client.Deserialize(new MemoryStream(sent)), Is.EqualTo(value));
+        // Immutable sets go through their keys by hash, so with another seed the order is another one.
+        var same = value is IEnumerable values ? Is.EquivalentTo(values) : (IResolveConstraint) Is.EqualTo(value);
+        Assert.That(Server.Deserialize(new MemoryStream(sent)), same);
+        Assert.That(Client.Deserialize(new MemoryStream(sent)), same);
     }
 
     [Test]
@@ -92,6 +98,51 @@ internal sealed class NetSerializerServerReadersTest
 
         object Read(object value) => Server.Deserialize(new MemoryStream(Write(Client, value)));
     }
+
+    /// <summary>Keys that all fall into one bucket with the usual hash are spread out.</summary>
+    [Test]
+    public void PlainKeysAreSpread()
+    {
+        const int buckets = 5003;
+        const int count = 2000;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Spread(i => i * buckets), Is.GreaterThan(count / 2));
+            Assert.That(Spread(i => new NetEntity(i * buckets)), Is.GreaterThan(count / 2));
+            Assert.That(Spread(i => (ByteEnum) i), Is.GreaterThan(200)); // It only has 256 values.
+            Assert.That(Spread(i => ((long) i << 32) | (uint) i), Is.GreaterThan(count / 2));
+            Assert.That(Spread(i => new Vector2i(i, i * 397)), Is.GreaterThan(count / 2));
+        });
+        Assert.That(SeededComparer<string>.Instance, Is.Null, "strings have a seed of their own");
+
+        int Spread<T>(Func<int, T> key)
+        {
+            var comparer = SeededComparer<T>.Instance!;
+            return Enumerable.Range(0, count)
+                .Select(i => (uint) comparer.GetHashCode(key(i)!) % buckets)
+                .Distinct()
+                .Count();
+        }
+    }
+
+    [Test]
+    public void CollectionsReadWithASeedWorkAsUsual()
+    {
+        var set = (HashSet<int>) Server.Deserialize(new MemoryStream(Write(Client, new HashSet<int> { 1, 2, 3 })));
+        Assert.That(set.Comparer, Is.SameAs(SeededComparer<int>.Instance));
+        Assert.That(set.Contains(2));
+        Assert.That(set.Add(2), Is.False);
+        Assert.That(set.SetEquals(new HashSet<int> { 3, 2, 1 }));
+
+        var map = (Dictionary<int, string>) Server.Deserialize(
+            new MemoryStream(Write(Client, new Dictionary<int, string> { { 7, "a" } })));
+        Assert.That(map.Comparer, Is.SameAs(SeededComparer<int>.Instance));
+        Assert.That(map[7], Is.EqualTo("a"));
+        Assert.That(new Dictionary<int, string>(map), Is.EqualTo(map));
+    }
+
+    private enum ByteEnum : byte;
 
     private static byte[] Write(Serializer serializer, object? value)
     {

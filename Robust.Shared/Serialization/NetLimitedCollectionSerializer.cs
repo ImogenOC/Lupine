@@ -9,15 +9,16 @@ using NetSerializer;
 namespace Robust.Shared.Serialization;
 
 /// <summary>
-/// Lupine: replaces NetSerializer's handling of hash sets and dictionaries to refuse ones with too many keys. Numbers
-/// and entities hash to themselves, so whoever picks the keys can have them all land in one bucket, and filling the
-/// collection then takes time that grows with the square of their number. Writes, and what is read, are the same.
+/// Lupine: replaces NetSerializer's handling of hash sets and dictionaries for data from clients. Whoever picks the keys
+/// could have them all land in one bucket, and filling the collection then takes time that grows with the square of their
+/// number. So plain keys are hashed with <see cref="SeededComparer{T}"/>, and for the rest there is a limit on how many.
+/// The bytes, and the keys and values that are read, are the same.
 /// </summary>
 internal sealed class NetLimitedCollectionSerializer : IStaticTypeSerializer
 {
     /// <summary>
     /// Keys one set or dictionary may have. The largest that clients send are lists of what is on screen or in a
-    /// profile, some hundreds long. This many colliding keys take around 6 ms.
+    /// profile, some hundreds long.
     /// </summary>
     public const int MaxKeys = 4096;
 
@@ -89,13 +90,13 @@ internal sealed class NetLimitedCollectionSerializer : IStaticTypeSerializer
 
     public static void ReadHashSet<T>(Serializer serializer, Stream stream, out HashSet<T>? value)
     {
-        value = ReadKeys<T>(serializer, stream) is { } keys ? new HashSet<T>(keys) : null;
+        value = ReadKeys<T>(serializer, stream) is { } keys ? new HashSet<T>(keys, SeededComparer<T>.Instance) : null;
     }
 
     public static void ReadImmutableHashSet<T>(Serializer serializer, Stream stream, out ImmutableHashSet<T>? value)
     {
         ReadHashSet<T>(serializer, stream, out var set);
-        value = set?.ToImmutableHashSet();
+        value = set?.ToImmutableHashSet(SeededComparer<T>.Instance);
     }
 
     public static void ReadDictionary<TKey, TValue>(
@@ -109,7 +110,7 @@ internal sealed class NetLimitedCollectionSerializer : IStaticTypeSerializer
 
         try
         {
-            value = new Dictionary<TKey, TValue>(pairs);
+            value = new Dictionary<TKey, TValue>(pairs, SeededComparer<TKey>.Instance);
         }
         catch (ArgumentException e)
         {
@@ -124,7 +125,7 @@ internal sealed class NetLimitedCollectionSerializer : IStaticTypeSerializer
         out ImmutableDictionary<TKey, TValue>? value) where TKey : notnull
     {
         ReadDictionary<TKey, TValue>(serializer, stream, out var dictionary);
-        value = dictionary?.ToImmutableDictionary();
+        value = dictionary?.ToImmutableDictionary(SeededComparer<TKey>.Instance);
     }
 
     private static T[]? ReadKeys<T>(Serializer serializer, Stream stream)
