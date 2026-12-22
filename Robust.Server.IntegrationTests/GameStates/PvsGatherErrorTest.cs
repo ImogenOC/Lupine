@@ -1,9 +1,13 @@
+using System.Linq;
 using System.Threading.Tasks;
 using NUnit.Framework;
+using Robust.Client.GameStates;
 using Robust.Server.GameStates;
+using Robust.Shared;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Log;
 using Robust.Shared.Map;
+using Robust.Shared.Player;
 using Robust.Shared.Timing;
 
 namespace Robust.UnitTesting.Server.GameStates;
@@ -52,5 +56,54 @@ public sealed class PvsGatherErrorTest : RobustIntegrationTest
             Assert.That(data.LastLeftView, Is.EqualTo(GameTick.Zero));
             sessions[broken].ViewSubscriptions.Remove(missing);
         });
+    }
+
+    /// <summary>
+    /// The session that threw has no chunks from the viewers after the broken one. Nothing may be reported to it as
+    /// having left view.
+    /// </summary>
+    [Test]
+    public async Task FailedGatherReportsNothingAsGone()
+    {
+        // The error is logged on purpose.
+        var serverOptions = new ServerIntegrationOptions { Pool = false, FailureLogLevel = LogLevel.Fatal };
+        serverOptions.CVarOverrides[CVars.NetPVS.Name] = "true";
+        await using var pair = await StartConnectedPair(serverOptions, new ClientIntegrationOptions { Pool = false });
+        var (client, server) = pair;
+        await RunTicksSync(server, client, 10);
+
+        ICommonSession session = default!;
+        EntityUid seen = default;
+        EntityUid broken = default;
+        await server.WaitPost(() =>
+        {
+            var map = server.System<SharedMapSystem>().CreateMap();
+            session = server.PlayerMan.Sessions.First();
+            server.PlayerMan.SetAttachedEntity(session, server.EntMan.SpawnAttachedTo(null, new EntityCoordinates(map, default)));
+            server.PlayerMan.JoinGame(session);
+
+            // Only the last viewer sees it.
+            seen = server.EntMan.SpawnAttachedTo(null, new EntityCoordinates(map, 500f, 500f));
+            broken = server.EntMan.SpawnAttachedTo(null, new EntityCoordinates(map, default));
+            session.ViewSubscriptions.Add(broken);
+            session.ViewSubscriptions.Add(server.EntMan.SpawnAttachedTo(null, new EntityCoordinates(map, 500f, 500f)));
+        });
+
+        await RunTicksSync(server, client, 10);
+        var states = (ClientGameStateManager) client.ResolveDependency<IClientGameStateManager>();
+        var netSeen = server.EntMan.GetNetEntity(seen);
+        var meta = client.EntMan.GetComponent<MetaDataComponent>(client.EntMan.GetEntity(netSeen));
+
+        await server.WaitPost(() => server.EntMan.DeleteEntity(broken));
+
+        for (var i = 0; i < 10; i++)
+        {
+            if (i == 3)
+                await server.WaitPost(() => session.ViewSubscriptions.Remove(broken));
+
+            await RunTicksSync(server, client, 1);
+            Assert.That(meta.Flags & MetaDataFlags.Detached, Is.EqualTo(MetaDataFlags.None), $"left view in tick {i}");
+            Assert.That(states.IsQueuedForDetach(netSeen), Is.False, $"about to leave view in tick {i}");
+        }
     }
 }

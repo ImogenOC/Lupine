@@ -64,6 +64,11 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     public GameTick LeaveFrom;
 
     /// <summary>
+    /// Lupine: this tick's visible chunks are incomplete, so no state is built from them.
+    /// </summary>
+    public bool GatherFailed;
+
+    /// <summary>
     /// Visible chunks, sorted by proximity to the client's viewers.
     /// </summary>
     public readonly List<(PvsChunk Chunk, float ChebyshevDistance)> Chunks = new();

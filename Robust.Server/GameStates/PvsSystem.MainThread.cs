@@ -146,6 +146,7 @@ internal sealed partial class PvsSystem
             catch (Exception e)
             {
                 _pvs.Log.Log(LogLevel.Error, e, $"Caught exception while gathering visible chunks for {session.Session}.");
+                session.GatherFailed = true;
             }
         }
     }

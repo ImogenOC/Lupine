@@ -69,6 +69,14 @@ internal sealed partial class PvsSystem
     /// </summary>
     private void SerializeSessionState(PvsSession data)
     {
+        // Lupine: a state without part of the view would tell the client that it is gone. Logged by PvsGatherJob.
+        if (data.GatherFailed)
+        {
+            data.GatherFailed = false;
+            OnSessionStateFailed(data);
+            return;
+        }
+
         var timer = StartTimer(); // Lupine: session metrics
         var state = ComputeSessionState(data);
         StopTimer(BuildSeconds, timer); // Lupine
