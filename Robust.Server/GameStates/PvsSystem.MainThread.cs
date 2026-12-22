@@ -4,6 +4,7 @@ using Prometheus;
 using Robust.Shared;
 using Robust.Shared.Configuration;
 using Robust.Shared.GameObjects;
+using Robust.Shared.Log;
 using Robust.Shared.Threading;
 using Stopwatch = System.Diagnostics.Stopwatch;
 
@@ -135,7 +136,17 @@ internal sealed partial class PvsSystem
 
         public void Execute(int index)
         {
-            _pvs.GatherSessionChunks(_pvs._sessions[index]);
+            var session = _pvs._sessions[index];
+
+            // One at a time, or a session that throws takes the rest of its batch along.
+            try
+            {
+                _pvs.GatherSessionChunks(session);
+            }
+            catch (Exception e)
+            {
+                _pvs.Log.Log(LogLevel.Error, e, $"Caught exception while gathering visible chunks for {session.Session}.");
+            }
         }
     }
 
