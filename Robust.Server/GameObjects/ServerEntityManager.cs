@@ -21,6 +21,7 @@ using Robust.Shared.Prototypes;
 using Robust.Shared.Replays;
 using Robust.Shared.Timing;
 using Robust.Shared.Utility;
+using Stopwatch = System.Diagnostics.Stopwatch; // Lupine
 
 namespace Robust.Server.GameObjects
 {
@@ -174,7 +175,15 @@ namespace Robust.Server.GameObjects
             {
                 while (_queue.Count != 0 && _queue.Peek().msg.SourceTick <= _gameTiming.CurTick)
                 {
-                    DispatchEntityNetworkMessage(_queue.Take().msg);
+                    // Lupine: the time counts towards the client's budget, and one that is over it has the rest dropped.
+                    var msg = _queue.Take().msg;
+                    var budget = msg.MsgChannel as IClientBudgetChannel;
+                    if (budget is { Refused: true })
+                        continue;
+
+                    var start = Stopwatch.GetTimestamp();
+                    DispatchEntityNetworkMessage(msg);
+                    budget?.AddHandlerTime(Stopwatch.GetTimestamp() - start);
                 }
             }
 

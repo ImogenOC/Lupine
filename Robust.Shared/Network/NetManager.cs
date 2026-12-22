@@ -13,6 +13,7 @@ using Prometheus;
 using Robust.Shared.Configuration;
 using Robust.Shared.IoC;
 using Robust.Shared.Log;
+using Robust.Shared.Network.Messages.Transfer; // Lupine
 using Robust.Shared.Network.Transfer;
 using Robust.Shared.Player;
 using Robust.Shared.Profiling;
@@ -290,6 +291,7 @@ namespace Robust.Shared.Network
             if (isServer)
             {
                 _config.OnValueChanged(CVars.AuthMode, OnAuthModeChanged, invokeImmediately: true);
+                InitializeClientBudget(); // Lupine
             }
 
             _config.OnValueChanged(CVars.NetFakeLoss, _fakeLossChanged);
@@ -592,6 +594,7 @@ namespace Robust.Shared.Network
             if (IsServer)
             {
                 _config.UnsubValueChanged(CVars.AuthMode, OnAuthModeChanged);
+                ShutdownClientBudget(); // Lupine
             }
 
             _config.UnsubValueChanged(CVars.NetFakeLoss, _fakeLossChanged);
@@ -690,7 +693,7 @@ namespace Robust.Shared.Network
 
                         case NetIncomingMessageType.Data:
                             countDataProcessed += 1;
-                            recycle = DispatchNetMessage(msg, _preDecrypted[i]);
+                            recycle = DispatchWithinBudget(msg, _preDecrypted[i]); // Lupine
                             break;
 
                         case NetIncomingMessageType.StatusChanged:
@@ -1204,6 +1207,10 @@ namespace Robust.Shared.Network
                 return true;
             }
 
+            // Lupine: before anything is read from it.
+            if (IsServer && !CountMessage(channel, entry, msg.LengthBytes))
+                return true;
+
             var type = entry.Type;
 
             var instance = (NetMessage) Activator.CreateInstance(type)!;
@@ -1278,7 +1285,8 @@ namespace Robust.Shared.Network
             var data = new MessageData
             {
                 Type = typeof(T),
-                IsHandshake = (accept & NetMessageAccept.Handshake) != 0
+                IsHandshake = (accept & NetMessageAccept.Handshake) != 0,
+                IsTransfer = typeof(T) == typeof(MsgTransferData), // Lupine
             };
 
             _messages.Add(name, data);
@@ -1561,6 +1569,7 @@ namespace Robust.Shared.Network
         private sealed class MessageData
         {
             public bool IsHandshake;
+            public bool IsTransfer; // Lupine
             public Type Type = default!;
             public ProcessMessage? Callback;
         }

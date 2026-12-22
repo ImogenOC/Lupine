@@ -10,7 +10,7 @@ namespace Robust.Shared.Network
 {
     public partial class NetManager
     {
-        private sealed class NetChannel : INetChannel
+        private sealed class NetChannel : INetChannel, IClientBudgetChannel
         {
             private readonly NetManager _manager;
             private readonly NetConnection _connection;
@@ -56,6 +56,23 @@ namespace Robust.Shared.Network
 
             public ChannelWriter<EncryptChannelItem>? EncryptionChannel;
             public Task? EncryptionChannelTask;
+
+            // Lupine: what this client has used of its budget; see NetManager.ClientBudget.cs. Game thread only.
+            public ClientBudget Budget;
+            public long BudgetLogged;
+            public long SampleStart;
+            public int SampleMessages;
+            public long SampleBytes;
+            public double SampleSeconds;
+
+            /// <inheritdoc />
+            public bool Refused { get; set; }
+
+            /// <inheritdoc />
+            public void AddHandlerTime(long elapsed)
+            {
+                _manager.AddHandlerTime(this, elapsed);
+            }
 
             /// <summary>
             ///     Creates a new instance of a NetChannel.
