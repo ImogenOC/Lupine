@@ -104,6 +104,9 @@ internal sealed partial class PvsSystem : EntitySystem
     /// </summary>
     private readonly List<GameTick> _deletedTick = new();
 
+    /// <summary>Lupine: entries in the deletion history, for tests.</summary>
+    internal int DeletionHistoryCount => _deletedEntities.Count;
+
     private readonly HashSet<EntityUid> _toDelete = new();
 
     /// <summary>
@@ -242,7 +245,9 @@ internal sealed partial class PvsSystem : EntitySystem
         if (CullingEnabled)
             EvictRootDescendants();
 
-        RetryFailedStates(); // Lupine
+        // Lupine: make up for states that failed; see PvsSystem.StateErrors.cs.
+        ResyncFailedSessions();
+        RetryFailedStates();
 
         // Get visible chunks, and update any dirty chunks.
         BeforeSerializeStates();

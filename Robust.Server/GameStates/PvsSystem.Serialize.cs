@@ -73,7 +73,6 @@ internal sealed partial class PvsSystem
         var state = ComputeSessionState(data);
         StopTimer(BuildSeconds, timer); // Lupine
         RecordBuiltState(data); // Lupine
-        InterlockedHelper.Min(ref _oldestAck, data.FromTick.Value);
         DebugTools.AssertEqual(data.StateStream, null);
 
         // PVS benchmarks use dummy sessions.
@@ -86,9 +85,15 @@ internal sealed partial class PvsSystem
             StopTimer(SerializeSeconds, timer); // Lupine
         }
 
+        // Lupine: only once nothing can fail any more; OnSessionStateFailed has its own rule.
+        InterlockedHelper.Min(ref _oldestAck, data.FromTick.Value);
+
         RecordTrafficStats(state, data.StateStream); // Wolfgate: net stats
 
         ClearSessionState(data);
-        data.LeaveFrom = GameTick.Zero; // Lupine
+
+        // Lupine: kept if it is too old to be used, until ResyncFailedSessions gets to this session.
+        if (data.RequestedFull || !IsLeaveListLost(data))
+            data.LeaveFrom = GameTick.Zero;
     }
 }

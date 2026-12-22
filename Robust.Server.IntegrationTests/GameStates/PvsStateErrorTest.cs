@@ -158,6 +158,80 @@ public sealed class PvsStateErrorTest : RobustIntegrationTest
             Is.EqualTo(MetaDataFlags.Detached), "the client was never told that this entity left its view");
     }
 
+    /// <summary>
+    /// The state fails for longer than the server remembers what it sent. The client then gets a full state, so it doesn't
+    /// keep what left its view in between.
+    /// </summary>
+    [Test]
+    public Task LongFailureEndsInAFullState() => TestLongFailure(checkHistory: false);
+
+    /// <summary>
+    /// A client that gets no state never acks one. That must not keep the deletion history from being culled.
+    /// </summary>
+    [Test]
+    public Task LongFailureDoesNotHoldTheDeletionHistoryBack() => TestLongFailure(checkHistory: true);
+
+    private async Task TestLongFailure(bool checkHistory)
+    {
+        await using var pair = await StartPair();
+        var (client, server) = pair;
+        var (player, _, others) = await Join(client, server, 50);
+        var entMan = server.EntMan;
+        var pvs = server.System<PvsSystem>();
+        var nets = others.Select(x => entMan.GetNetEntity(x)).ToArray();
+
+        // Debug builds throw the exception again. With more sessions the job runs in parallel, which catches it.
+        var dummies = await server.AddDummySessions(3);
+        await server.WaitPost(() =>
+        {
+            foreach (var dummy in dummies)
+            {
+                server.PlayerMan.JoinGame(dummy);
+            }
+
+            entMan.AddComponent<PvsStateErrorTestComponent>(player).ThrowOnExpand = true;
+        });
+
+        await RunTicksSync(server, client, 1);
+        await server.WaitPost(() => entMan.System<SharedTransformSystem>()
+            .SetLocalPosition(others[0], new Vector2(500f, 500f)));
+
+        const int failedTicks = 40;
+        for (var i = 1; i <= failedTicks; i++)
+        {
+            var deleted = others[i];
+            await server.WaitPost(() => entMan.DeleteEntity(deleted));
+            await RunTicksSync(server, client, 1);
+        }
+
+        await server.WaitAssertion(() =>
+        {
+            if (checkHistory)
+                Assert.That(pvs.DeletionHistoryCount, Is.LessThan(failedTicks / 2), "the failing session holds the history back");
+
+            entMan.GetComponent<PvsStateErrorTestComponent>(player).ThrowOnExpand = false;
+        });
+
+        await RunTicksSync(server, client, 20);
+
+        await client.WaitAssertion(() =>
+        {
+            Assert.That(!client.EntMan.TryGetEntityData(nets[0], out _, out var left)
+                        || (left.Flags & MetaDataFlags.Detached) != 0,
+                "the client was never told that this entity left its view");
+
+            for (var i = 1; i <= failedTicks; i++)
+            {
+                Assert.That(client.EntMan.TryGetEntity(nets[i], out _), Is.False, $"the client still has deleted entity {i}");
+            }
+
+            for (var i = failedTicks + 1; i < nets.Length; i++)
+            {
+                AssertInView(client, client.EntMan.GetEntity(nets[i]));
+            }
+        });
+    }
+
     private static void AssertInView(ClientIntegrationInstance client, EntityUid uid)
     {
         var meta = client.EntMan.GetComponent<MetaDataComponent>(uid);
