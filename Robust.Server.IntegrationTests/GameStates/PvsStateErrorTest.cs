@@ -12,6 +12,7 @@ using Robust.Shared.GameObjects;
 using Robust.Shared.GameStates;
 using Robust.Shared.Log;
 using Robust.Shared.Map;
+using Robust.Shared.Maths;
 using Robust.Shared.Player;
 using Serilog.Events;
 
@@ -230,6 +231,70 @@ public sealed class PvsStateErrorTest : RobustIntegrationTest
                 AssertInView(client, client.EntMan.GetEntity(nets[i]));
             }
         });
+    }
+
+    /// <summary>
+    /// A grid drops out of the force-send list in the tick that a state fails. It is only sent once more then, for the
+    /// leave job to see it, so that has to happen again in the next state.
+    /// </summary>
+    [Test]
+    public async Task GridDroppedInAFailedTickStillLeaves([Values] bool perSession)
+    {
+        await using var pair = await StartPair();
+        var (client, server) = pair;
+        await server.WaitPost(() =>
+        {
+            var cfg = server.ResolveDependency<IConfigurationManager>();
+            cfg.SetCVar(CVars.NetPvsForceDelta, true);
+            cfg.SetCVar(CVars.NetPvsSessionForceDelta, true);
+        });
+
+        var (player, session, _) = await Join(client, server, 1);
+        var dummies = await server.AddDummySessions(3);
+        var entMan = server.EntMan;
+        var overrides = server.System<Robust.Server.GameStates.PvsOverrideSystem>();
+
+        EntityUid grid = default;
+        await server.WaitPost(() =>
+        {
+            foreach (var dummy in dummies)
+            {
+                server.PlayerMan.JoinGame(dummy);
+            }
+
+            // Too far away to be seen through a chunk.
+            var maps = server.System<SharedMapSystem>();
+            var ent = maps.CreateGridEntity(entMan.GetComponent<TransformComponent>(player).MapUid!.Value);
+            maps.SetTile(ent, Vector2i.Zero, new Tile(1));
+            entMan.System<SharedTransformSystem>().SetWorldPosition(ent, new Vector2(500f, 500f));
+            grid = ent;
+
+            if (perSession)
+            {
+                overrides.SetRangeLimited(grid, true);
+                overrides.AddForceSend(grid, session);
+            }
+
+            entMan.AddComponent<PvsStateErrorTestComponent>(player);
+        });
+
+        await RunTicksSync(server, client, 40);
+        var net = entMan.GetNetEntity(grid);
+        Assert.That(client.EntMan.TryGetEntity(net, out _), "precondition");
+
+        await server.WaitPost(() =>
+        {
+            entMan.GetComponent<PvsStateErrorTestComponent>(player).ThrowOnExpand = true;
+            if (perSession)
+                overrides.RemoveForceSend(grid, session);
+            else
+                overrides.SetRangeLimited(grid, true);
+        });
+        await RunTicksSync(server, client, 1);
+        await server.WaitPost(() => entMan.GetComponent<PvsStateErrorTestComponent>(player).ThrowOnExpand = false);
+        await RunTicksSync(server, client, 20);
+
+        Assert.That(client.EntMan.TryGetEntity(net, out _), Is.False, "the client keeps a grid that was dropped");
     }
 
     private static void AssertInView(ClientIntegrationInstance client, EntityUid uid)

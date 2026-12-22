@@ -214,7 +214,7 @@ internal sealed partial class PvsSystem
             AddEntity(session, (uid, meta), fromTick);
         }
 
-        session.ForceDropped.Clear();
+        // Cleared in SerializeSessionState: if this state fails, they are sent in the next one.
     }
 
     /// <summary>

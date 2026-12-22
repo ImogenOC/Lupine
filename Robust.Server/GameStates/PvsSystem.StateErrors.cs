@@ -243,6 +243,16 @@ internal sealed partial class PvsSystem
             session.ToSend = null;
         }
 
+        // Grids that dropped out of the force-send list this tick are only sent now, for the leave job to see them. The
+        // session's own list is kept as well.
+        if (_forceDelta)
+        {
+            foreach (var ent in _forceDropped)
+            {
+                session.ForceDropped.Add(ent.Owner);
+            }
+        }
+
         // May hold half a state.
         session.StateStream?.Dispose();
         session.StateStream = null;

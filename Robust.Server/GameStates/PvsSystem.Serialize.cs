@@ -91,6 +91,7 @@ internal sealed partial class PvsSystem
         RecordTrafficStats(state, data.StateStream); // Wolfgate: net stats
 
         ClearSessionState(data);
+        data.ForceDropped.Clear(); // Lupine
 
         // Lupine: kept if it is too old to be used, until ResyncFailedSessions gets to this session.
         if (data.RequestedFull || !IsLeaveListLost(data))
