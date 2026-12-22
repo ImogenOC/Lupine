@@ -98,7 +98,7 @@ namespace Robust.Shared.Physics.Systems
         /// <summary>
         /// Check the AABB for each moved broadphase fixture and add any colliding entities to the movebuffer in case.
         /// </summary>
-        private void FindGridContacts(HashSet<EntityUid> movedGrids)
+        internal void FindGridContacts(HashSet<EntityUid> movedGrids)
         {
             // None moved this tick
             if (movedGrids.Count == 0) return;
@@ -132,6 +132,11 @@ namespace Robust.Shared.Physics.Systems
 
             foreach (var proxy in _gridMoveBuffer)
             {
+                // Lupine: an earlier traversal in this loop may have replaced or released this proxy, for one when a
+                // body has several. If it was replaced, the new one is already queued.
+                if (!IsCurrentProxy(proxy))
+                    continue;
+
                 moveBuffer.Add(proxy);
                 // If something is in our AABB then try grid traversal for it
                 _traversal.CheckTraverse((proxy.Entity, _xformQuery.GetComponent(proxy.Entity)));
@@ -139,8 +144,19 @@ namespace Robust.Shared.Physics.Systems
 
             foreach (var uid in _gridSundriesMoveBuffer)
             {
-                _traversal.CheckTraverse((uid, _xformQuery.GetComponent(uid)));
+                // Lupine: a traversal above may have deleted it.
+                if (_xformQuery.TryGetComponent(uid, out var xform))
+                    _traversal.CheckTraverse((uid, xform));
             }
+        }
+
+        /// <summary>
+        /// Lupine: whether a proxy is still the one its fixture has in a broadphase tree.
+        /// </summary>
+        private static bool IsCurrentProxy(FixtureProxy proxy)
+        {
+            var proxies = proxy.Fixture.Proxies;
+            return proxy.ChildIndex < proxies.Length && ReferenceEquals(proxies[proxy.ChildIndex], proxy);
         }
 
         /// <summary>
