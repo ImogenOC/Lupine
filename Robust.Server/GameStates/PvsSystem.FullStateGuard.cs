@@ -49,4 +49,33 @@ internal sealed partial class PvsSystem
         channel.Disconnect("Your game stopped applying updates from the server. Please reconnect.");
         return true;
     }
+
+    /// <summary>
+    /// Counts a full state that is about to be built, whatever tick the client asked from (that number is its own), and
+    /// disconnects a client that gets more than net.pvs_full_state_limit in net.pvs_full_state_window seconds. True if
+    /// it was disconnected.
+    /// </summary>
+    private bool TookTooManyFullStates(ICommonSession session, PvsSession pvsSession)
+    {
+        var limit = _configManager.GetCVar(CVars.NetPvsFullStateLimit);
+        if (limit <= 0)
+            return false;
+
+        var now = _gameTiming.RealTime;
+        var window = TimeSpan.FromSeconds(_configManager.GetCVar(CVars.NetPvsFullStateWindow));
+        if (pvsSession.FullStates == 0 || now - pvsSession.FullStateWindowStart > window)
+        {
+            pvsSession.FullStateWindowStart = now;
+            pvsSession.FullStates = 0;
+        }
+
+        if (++pvsSession.FullStates <= limit || session.Channel is not { } channel)
+            return false;
+
+        Log.Warning($"Client {session} requested {pvsSession.FullStates} full states within {window.TotalSeconds} s; " +
+                    "disconnecting it so it reconnects.");
+        pvsSession.FullStates = 0;
+        channel.Disconnect("Your game kept asking the server to start over. Please reconnect.");
+        return true;
+    }
 }

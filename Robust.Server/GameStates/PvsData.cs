@@ -101,6 +101,12 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     /// <summary>Lupine: real time of the last request counted in <see cref="FullStateRequestRepeats"/>.</summary>
     public TimeSpan FullStateRequestCounted;
 
+    /// <summary>Lupine: full states this client was sent on request since <see cref="FullStateWindowStart"/>.</summary>
+    public int FullStates;
+
+    /// <summary>Lupine: real time from which <see cref="FullStates"/> counts.</summary>
+    public TimeSpan FullStateWindowStart;
+
     /// <summary>
     /// List of entity states to send to the client.
     /// </summary>

@@ -69,6 +69,30 @@ public sealed class PvsFullStateGuardTest : RobustIntegrationTest
         Assert.That(clientNet.IsConnected, Is.True);
     }
 
+    /// <summary>
+    /// Lupine: full states count whatever tick they were asked from. The server builds one a second at most, so this
+    /// takes a few seconds.
+    /// </summary>
+    [Test]
+    [TestCase(2, false)]
+    [TestCase(10, true)]
+    public async Task FullStatesFromAnyTickAreLimited(int limit, bool connected)
+    {
+        await using var pair = await Start(interval: "0", limit: limit);
+        var (client, server) = pair;
+        var clientNet = client.ResolveDependency<IClientNetManager>();
+
+        for (var i = 0; i < 4 && clientNet.IsConnected; i++)
+        {
+            await Request(client, clientNet, (uint) (5 + i));
+            await RunTicksSync(server, client, 10);
+            await Task.Delay(1100);
+        }
+
+        await RunTicksSync(server, client, 5);
+        Assert.That(clientNet.IsConnected, Is.EqualTo(connected));
+    }
+
     private static async Task Request(ClientIntegrationInstance client, IClientNetManager clientNet, uint tick)
     {
         await client.WaitPost(() => clientNet.ClientSendMessage(new MsgStateRequestFull
@@ -78,11 +102,12 @@ public sealed class PvsFullStateGuardTest : RobustIntegrationTest
         }));
     }
 
-    private async Task<ConnectedIntegrationPair> Start(string interval)
+    private async Task<ConnectedIntegrationPair> Start(string interval, int limit = 20)
     {
         var serverOptions = new ServerIntegrationOptions { Pool = false };
         serverOptions.CVarOverrides[CVars.NetPvsFullStateRepeatLimit.Name] = "2";
         serverOptions.CVarOverrides[CVars.NetPvsFullStateRepeatInterval.Name] = interval;
+        serverOptions.CVarOverrides[CVars.NetPvsFullStateLimit.Name] = limit.ToString();
         var pair = await StartConnectedPair(serverOptions, new ClientIntegrationOptions { Pool = false });
         var (client, server) = pair;
 
