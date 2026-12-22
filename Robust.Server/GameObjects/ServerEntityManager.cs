@@ -22,6 +22,7 @@ using Robust.Shared.Prototypes;
 using Robust.Shared.Replays;
 using Robust.Shared.Timing;
 using Robust.Shared.Utility;
+using Stopwatch = System.Diagnostics.Stopwatch; // Lupine
 
 namespace Robust.Server.GameObjects
 {
@@ -162,6 +163,7 @@ namespace Robust.Server.GameObjects
             _networkManager.RegisterNetMessage<MsgInputCmds>(HandleInputCmds);
 
             _playerManager.PlayerStatusChanged += OnPlayerStatusChanged;
+            _networkManager.Disconnect += DropMessages; // Lupine
 
             _configurationManager.OnValueChanged(CVars.NetLogLateMsg, b => _logLateMsgs = b, true);
         }
@@ -175,7 +177,15 @@ namespace Robust.Server.GameObjects
             {
                 while (_queue.Count != 0 && _queue.Peek().msg.SourceTick <= _gameTiming.CurTick)
                 {
-                    DispatchEntityNetworkMessage(_queue.Take().msg);
+                    // Lupine: the time counts towards the client's budget, and one that is over it has the rest dropped.
+                    var msg = _queue.Take().msg;
+                    var budget = msg.MsgChannel as IClientBudgetChannel;
+                    if (budget is { Refused: true })
+                        continue;
+
+                    var start = Stopwatch.GetTimestamp();
+                    DispatchEntityNetworkMessage(msg);
+                    budget?.AddHandlerTime(Stopwatch.GetTimestamp() - start);
                 }
             }
 
@@ -243,6 +253,9 @@ namespace Robust.Server.GameObjects
                         message.SystemMessage);
                 }
             }
+
+            // Lupine: before the sequence state below, which would hold every later message back to this tick.
+            message.SourceTick = NetTickLimit.Clamp(message.SourceTick, _gameTiming);
 
             if (!QueueEntityNetworkMessage(message))
                 return;
@@ -320,6 +333,30 @@ namespace Robust.Server.GameObjects
             }
         }
 
+        /// <summary>Lupine: messages waiting for their tick. For tests.</summary>
+        internal int QueuedMessages => _queue.Count;
+
+        /// <summary>Lupine: drops what a client that left still had waiting.</summary>
+        private void DropMessages(object? sender, NetDisconnectedArgs args)
+        {
+            if (_queue.Count == 0)
+                return;
+
+            // Leaving is rare and the queue holds a few ticks of input, so it is rebuilt instead of searched.
+            var waiting = new List<(ulong arrival, MsgEntity msg)>(_queue.Count);
+            while (_queue.Count != 0)
+            {
+                var entry = _queue.Take();
+                if (entry.msg.MsgChannel != args.Channel)
+                    waiting.Add(entry);
+            }
+
+            foreach (var entry in waiting)
+            {
+                _queue.Add(entry);
+            }
+        }
+
         private bool QueueEntityNetworkMessage(MsgEntity message)
         {
             if (message.Sequence == 0 || !message.MsgChannel.IsConnected)
@@ -376,7 +413,9 @@ namespace Robust.Server.GameObjects
 #if EXCEPTION_TOLERANCE
             catch (Exception e)
             {
-                _runtimeLog.LogException(e, $"{nameof(DispatchEntityNetworkMessage)}({message.Type})");
+                // Lupine: a client that causes many has the rest only counted.
+                if (message.MsgChannel is not IClientBudgetChannel budget || budget.AddHandlerError())
+                    _runtimeLog.LogException(e, $"{nameof(DispatchEntityNetworkMessage)}({message.Type})");
             }
 #endif
         }

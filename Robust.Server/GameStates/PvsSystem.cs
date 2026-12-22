@@ -194,6 +194,7 @@ internal sealed partial class PvsSystem : EntitySystem
         Subs.CVar(_configManager, CVars.NetForceAckThreshold, OnForceAckChanged, true);
         Subs.CVar(_configManager, CVars.NetPvsReliableSize, v => _reliableSize = v, true); // Lupine
         Subs.CVar(_configManager, CVars.NetPvsUnackedEnterBudget, v => _unackedEnterBudget = v, true);
+        Subs.CVar(_configManager, CVars.NetPvsAckTimeout, v => _ackTimeout = v, true); // Lupine
         Subs.CVar(_configManager, CVars.NetPvsAsync, OnAsyncChanged, true);
         Subs.CVar(_configManager, CVars.NetPvsCompressLevel, ResetParallelism, true);
         Subs.CVar(_configManager, CVars.NetPvsEvictSeconds, OnEvictSecondsChanged, true);
@@ -249,6 +250,7 @@ internal sealed partial class PvsSystem : EntitySystem
 
         // Ensure each session has a PvsSession entry before starting any parallel jobs.
         CacheSessionData(players);
+        DisconnectSilentClients(); // Lupine
 
         _trafficStats.BeginTick(); // Wolfgate: net stats
 
@@ -306,7 +308,8 @@ internal sealed partial class PvsSystem : EntitySystem
         if (pvsSession.RequestedFull || pvsSession.FullStateRequestCooldownEnd > realTime)
             return;
 
-        pvsSession.FullStateRequestCooldownEnd = realTime + FullStateRequestCooldown;
+        // Lupine: longer for a client that keeps asking. Only the ones that are built count, so a burst is one.
+        pvsSession.FullStateRequestCooldownEnd = realTime + CountFullState(session, pvsSession);
 
         var lastAcked = pvsSession.LastReceivedAck;
 

@@ -416,6 +416,108 @@ namespace Robust.Shared
             CVarDef.Create("net.pvs_full_state_repeat_interval", 5f, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
+        /// Lupine: once a client has requested and been sent this many full states within
+        /// <see cref="NetPvsFullStateWindow"/> seconds, from whatever ticks, it gets one every 9 seconds at most instead of
+        /// one a second. Each one builds everything in view from nothing and holds up the game thread. 0 turns this off.
+        /// </summary>
+        public static readonly CVarDef<int> NetPvsFullStateLimit =
+            CVarDef.Create("net.pvs_full_state_limit", 20, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: see <see cref="NetPvsFullStateLimit"/>.
+        /// </summary>
+        public static readonly CVarDef<float> NetPvsFullStateWindow =
+            CVarDef.Create("net.pvs_full_state_window", 300f, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: disconnect a client, asking it to reconnect, once it has acknowledged no new game state itself for more
+        /// than this many seconds, counted in ticks. Its first one may take three times as long. 0 turns this off.
+        /// </summary>
+        public static readonly CVarDef<float> NetPvsAckTimeout =
+            CVarDef.Create("net.pvs_ack_timeout", 60f, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: seconds a connection may take over each of the two messages it logs in with, after which it is
+        /// disconnected. A stock client talks to the auth server before the second. 0 turns this off.
+        /// </summary>
+        public static readonly CVarDef<float> NetLoginTimeout =
+            CVarDef.Create("net.login_timeout", 60f, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: disconnect a client, asking it to reconnect, once it has acknowledged none of the reliable messages
+        /// waiting for it for this many seconds. One that is slow but still takes them stays. 0 turns this off.
+        /// </summary>
+        public static readonly CVarDef<int> NetSendBacklogTimeout =
+            CVarDef.Create("net.send_backlog_timeout", 60, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: whether a client that goes over a net.client_budget_* limit is disconnected. Off, it is only logged and
+        /// counted (robust_net_client_over_budget_total). The robust_net_client_*_per_second metrics show what clients
+        /// use, to set the limits from before turning this on.
+        /// </summary>
+        public static readonly CVarDef<bool> NetClientBudgetEnforce =
+            CVarDef.Create("net.client_budget_enforce", false, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: messages a client may send per second, transfers left out. A stock client acks 30 states a second and
+        /// sends its input and interface events on top. 0 turns this limit off, as it does the ones below.
+        /// </summary>
+        public static readonly CVarDef<int> NetClientBudgetMessages =
+            CVarDef.Create("net.client_budget_messages", 300, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: bytes of messages a client may send per second, transfers left out.
+        /// </summary>
+        public static readonly CVarDef<int> NetClientBudgetBytes =
+            CVarDef.Create("net.client_budget_bytes", 512 * 1024, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: bytes a client may send per second through transfers that use the game connection, as staff do when
+        /// they upload files.
+        /// </summary>
+        public static readonly CVarDef<int> NetClientBudgetTransferBytes =
+            CVarDef.Create("net.client_budget_transfer_bytes", 8 * 1024 * 1024, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: seconds of game thread a client's messages may take per second. One message counts for half a second
+        /// at most.
+        /// </summary>
+        public static readonly CVarDef<float> NetClientBudgetTime =
+            CVarDef.Create("net.client_budget_time", 0.1f, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: seconds' worth of each net.client_budget_* limit a client may use at once. It has to cover the longest
+        /// time a line or the server can hang without dropping the connection (net.connection_timeout), as everything
+        /// sent meanwhile then arrives together.
+        /// </summary>
+        public static readonly CVarDef<float> NetClientBudgetBurst =
+            CVarDef.Create("net.client_budget_burst", 30f, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: the most bytes one message from a client may have, transfers left out; Lidgren allows 16 MiB. Enforced
+        /// like the budget. It has to leave room for the pictures and character art that games have clients send. 0 turns
+        /// this off.
+        /// </summary>
+        public static readonly CVarDef<int> NetClientMessageMaxBytes =
+            CVarDef.Create("net.client_message_max_bytes", 4 * 1024 * 1024, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: whether the server reads sets and dictionaries from clients in a way that picked keys can't slow down.
+        /// Keys get a random hash, and a client that sends a collection with more than 4,096 keys is disconnected.
+        /// Read once, at startup.
+        /// </summary>
+        public static readonly CVarDef<bool> NetClientCollectionLimit =
+            CVarDef.Create("net.client_collection_limit", true, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: exceptions one client's messages may cause within ten seconds. Past that the rest are counted
+        /// (robust_net_client_handler_errors_total) but not logged, and with <see cref="NetClientBudgetEnforce"/> the
+        /// client is disconnected. 0 turns this off.
+        /// </summary>
+        public static readonly CVarDef<int> NetClientErrorLimit =
+            CVarDef.Create("net.client_error_limit", 20, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
         /// This limits the number of new entities that can be sent to a client in a single game state. This exists to
         /// avoid stuttering on the client when it has to spawn a bunch of entities in a single tick. If ever entity
         /// spawning isn't hot garbage, this can be increased.

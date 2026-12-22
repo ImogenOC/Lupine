@@ -101,6 +101,12 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     /// <summary>Lupine: real time of the last request counted in <see cref="FullStateRequestRepeats"/>.</summary>
     public TimeSpan FullStateRequestCounted;
 
+    /// <summary>Lupine: full states this client was sent on request since <see cref="FullStateWindowStart"/>.</summary>
+    public int FullStates;
+
+    /// <summary>Lupine: real time from which <see cref="FullStates"/> counts.</summary>
+    public TimeSpan FullStateWindowStart;
+
     /// <summary>
     /// List of entity states to send to the client.
     /// </summary>
@@ -127,6 +133,15 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     /// sent reliably, so it can't tell how far the client trails. Zero until its first ack. Game thread only.
     /// </summary>
     public GameTick LastClientAck;
+
+    /// <summary>
+    /// Lupine: the tick on which the last new client ack arrived, or on which states began to be sent; see
+    /// PvsSystem.AckGuard.cs.
+    /// </summary>
+    public uint AckWaitStart;
+
+    /// <summary>Lupine: the last tick on which that wait was checked.</summary>
+    public uint AckWaitChecked;
 
     /// <summary>
     /// Lupine: a client ack raised <see cref="LastReceivedAck"/> since acks were last processed. Game thread only.
