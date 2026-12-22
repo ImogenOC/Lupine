@@ -65,6 +65,7 @@ internal sealed class LogWriteQueue : IDisposable
     private long _accepted;
     private long _done;
     private long _dropped;
+    private long _failed;
     private bool _stuck;
     private bool _stopping;
 
@@ -104,6 +105,18 @@ internal sealed class LogWriteQueue : IDisposable
             lock (_lock)
             {
                 return _dropped;
+            }
+        }
+    }
+
+    /// <summary>Lines lost because writing them failed.</summary>
+    public long Failed
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _failed;
             }
         }
     }
@@ -341,16 +354,13 @@ internal sealed class LogWriteQueue : IDisposable
             _writeStarted = Stopwatch.GetTimestamp();
         }
 
-        var lines = 0;
+        var failed = 0;
         try
         {
             for (var i = start; i < end; i++)
             {
-                if (batch[i].Handler != handler)
-                    continue;
-
-                lines++;
-                handler.Write(batch[i].Text);
+                if (batch[i].Handler == handler)
+                    handler.Write(batch[i].Text);
             }
 
             handler.FlushWriter();
@@ -358,12 +368,20 @@ internal sealed class LogWriteQueue : IDisposable
         catch (Exception)
         {
             // The console has gone or the disk is full. There is nowhere left to say so but the metric, and the other
-            // handlers still have lines to write.
-            DroppedFailed.Inc(lines);
+            // handlers still have lines to write. All of the handler's lines in this range count, since the ones after
+            // the failure are skipped and the ones before it may still have been in the writer's buffer.
+            for (var i = start; i < end; i++)
+            {
+                if (batch[i].Handler == handler)
+                    failed++;
+            }
+
+            DroppedFailed.Inc(failed);
         }
 
         lock (_lock)
         {
+            _failed += failed;
             var now = Stopwatch.GetTimestamp();
             RollWindow(now);
             _windowLongest = Math.Max(_windowLongest, now - _writeStarted);

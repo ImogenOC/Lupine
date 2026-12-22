@@ -186,23 +186,38 @@ public sealed class LogWriteQueueTest
     }
 
     [Test]
-    public void FailedWriteIsNotThrownAtTheCaller()
+    public void FailedWriteIsCountedAndNotThrownAtTheCaller()
     {
+        // Enough lines to overflow the writer's buffer, so a write throws partway through them.
+        const int lost = 200;
+
         using var queue = new LogWriteQueue();
         using var broken = new GateStream { Fail = true };
         using var working = new GateStream();
         using var log = MakeLog(queue, broken, out _);
         log.RootSawmill.AddHandler(new TestHandler(queue, working));
 
-        Assert.DoesNotThrow(() => log.RootSawmill.Error("lost"));
+        broken.Block();
+
+        Assert.DoesNotThrow(() =>
+        {
+            for (var i = 0; i < lost; i++)
+            {
+                log.RootSawmill.Error($"lost {i}");
+            }
+        });
+
+        broken.Open();
         Assert.That(queue.Flush());
+        Assert.That(queue.Failed, Is.EqualTo(lost));
 
         broken.Fail = false;
         log.RootSawmill.Error("kept");
         Assert.That(queue.Flush());
 
         Assert.That(broken.Lines, Is.EqualTo(new[] { "Error root: kept" }));
-        Assert.That(working.Lines, Is.EqualTo(new[] { "Error root: lost", "Error root: kept" }));
+        Assert.That(working.Lines, Has.Count.EqualTo(lost + 1));
+        Assert.That(queue.Failed, Is.EqualTo(lost));
     }
 
     [Test]
