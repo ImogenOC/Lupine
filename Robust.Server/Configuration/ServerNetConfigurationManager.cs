@@ -37,6 +37,7 @@ internal sealed partial class ServerNetConfigurationManager : NetConfigurationMa
     private void PeerDisconnected(object? sender, NetDisconnectedArgs e)
     {
         _replicatedCVars.Remove(e.Channel);
+        DropMessages(e.Channel); // Lupine
     }
 
     /// <inheritdoc />

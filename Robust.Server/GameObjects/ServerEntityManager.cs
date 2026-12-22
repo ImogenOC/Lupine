@@ -160,6 +160,7 @@ namespace Robust.Server.GameObjects
             _networkManager.RegisterNetMessage<MsgEntity>(HandleEntityNetworkMessage);
 
             _playerManager.PlayerStatusChanged += OnPlayerStatusChanged;
+            _networkManager.Disconnect += DropMessages; // Lupine
 
             _configurationManager.OnValueChanged(CVars.NetLogLateMsg, b => _logLateMsgs = b, true);
         }
@@ -242,11 +243,38 @@ namespace Robust.Server.GameObjects
                 }
             }
 
+            // Lupine: before the sequence state below, which would hold every later message back to this tick.
+            message.SourceTick = NetTickLimit.Clamp(message.SourceTick, _gameTiming);
+
             if (!QueueEntityNetworkMessage(message))
                 return;
 
             // Tag each message with an increasing arrival number, so ties keep the order they came in
             _queue.Add((++_incomingMsgSequence, message));
+        }
+
+        /// <summary>Lupine: messages waiting for their tick. For tests.</summary>
+        internal int QueuedMessages => _queue.Count;
+
+        /// <summary>Lupine: drops what a client that left still had waiting.</summary>
+        private void DropMessages(object? sender, NetDisconnectedArgs args)
+        {
+            if (_queue.Count == 0)
+                return;
+
+            // Leaving is rare and the queue holds a few ticks of input, so it is rebuilt instead of searched.
+            var waiting = new List<(ulong arrival, MsgEntity msg)>(_queue.Count);
+            while (_queue.Count != 0)
+            {
+                var entry = _queue.Take();
+                if (entry.msg.MsgChannel != args.Channel)
+                    waiting.Add(entry);
+            }
+
+            foreach (var entry in waiting)
+            {
+                _queue.Add(entry);
+            }
         }
 
         private bool QueueEntityNetworkMessage(MsgEntity message)

@@ -73,6 +73,9 @@ namespace Robust.Shared.Configuration
 
         private readonly List<MsgConVars> _netVarsMessages = new();
 
+        /// <summary>Lupine: messages waiting for their tick. For tests.</summary>
+        internal int QueuedMessages => _netVarsMessages.Count;
+
         protected ISawmill Sawmill = default!;
 
         public override void Shutdown()
@@ -91,7 +94,17 @@ namespace Robust.Shared.Configuration
 
         protected virtual void HandleNetVarMessage(MsgConVars message)
         {
+            // Lupine: the tick is the client's own number, and a message waits here until it comes.
+            if (NetManager.IsServer)
+                message.Tick = NetTickLimit.Clamp(message.Tick, Timing);
+
             _netVarsMessages.Add(message);
+        }
+
+        /// <summary>Lupine: drops what a client that left still had waiting.</summary>
+        protected void DropMessages(INetChannel channel)
+        {
+            _netVarsMessages.RemoveAll(msg => msg.MsgChannel == channel);
         }
 
         /// <inheritdoc />
