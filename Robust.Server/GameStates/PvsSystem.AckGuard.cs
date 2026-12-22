@@ -1,4 +1,3 @@
-using System;
 using Robust.Shared;
 using Robust.Shared.Configuration;
 using Robust.Shared.Player;
@@ -7,10 +6,10 @@ using Robust.Shared.Timing;
 namespace Robust.Server.GameStates;
 
 // Lupine: a reliable state counts as received once it is sent, so nothing noticed a client that had stopped taking
-// states: each new one was built and queued for it, for as long as it answered pings. A client whose own newest ack is
-// more than net.pvs_ack_timeout old is asked to reconnect. The time is counted in ticks, so a server that stood still
-// doesn't hold that against its players. An ack is only the client's word; what waits to be sent to one that lies has
-// its own limit in NetManager (net.send_backlog_timeout).
+// states: each new one was built and queued for it, for as long as it answered pings. A client from which no new ack has
+// come for net.pvs_ack_timeout is asked to reconnect. The time is counted in ticks, so a server that stood still doesn't
+// hold that against its players. An ack is only the client's word; one that takes nothing and lies about it is noticed
+// in NetManager (net.send_backlog_timeout).
 internal sealed partial class PvsSystem
 {
     /// <summary>How many times longer a client may take over its first ack: that one follows loading the whole view.</summary>
@@ -35,9 +34,9 @@ internal sealed partial class PvsSystem
 
             session.AckWaitChecked = now;
 
-            var acked = session.LastClientAck;
-            var waited = now - Math.Max(session.AckWaitStart, Math.Min(acked.Value, now));
-            if (waited <= (acked == GameTick.Zero ? limit * FirstAckFactor : limit))
+            // From when the last ack arrived, not from the tick it was for: a first one may be for a tick long past.
+            var waited = now - session.AckWaitStart;
+            if (waited <= (session.LastClientAck == GameTick.Zero ? limit * FirstAckFactor : limit))
                 continue;
 
             session.AckWaitStart = now;

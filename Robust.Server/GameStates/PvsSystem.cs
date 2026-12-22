@@ -294,11 +294,8 @@ internal sealed partial class PvsSystem : EntitySystem
         if (pvsSession.RequestedFull || pvsSession.FullStateRequestCooldownEnd > realTime)
             return;
 
-        // Lupine: only the ones that are built count, so a burst of requests is one.
-        if (TookTooManyFullStates(session, pvsSession))
-            return;
-
-        pvsSession.FullStateRequestCooldownEnd = realTime + FullStateRequestCooldown;
+        // Lupine: longer for a client that keeps asking. Only the ones that are built count, so a burst is one.
+        pvsSession.FullStateRequestCooldownEnd = realTime + CountFullState(session, pvsSession);
 
         var lastAcked = pvsSession.LastReceivedAck;
 

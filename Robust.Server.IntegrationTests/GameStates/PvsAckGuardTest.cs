@@ -55,6 +55,23 @@ public sealed class PvsAckGuardTest : RobustIntegrationTest
         await AssertConnected(server, false, "a client that never acked is still connected");
     }
 
+    /// <summary>A client that took longer than the usual limit over its first ack is not disconnected as it arrives.</summary>
+    [Test]
+    public async Task LateFirstAckIsAccepted()
+    {
+        await using var pair = await Start();
+        var (client, server) = pair;
+        await JoinGame(server);
+
+        await server.WaitRunTicks(Limit * 2);
+        await RunTicksSync(server, client, 1);
+        await server.WaitRunTicks(5);
+        await AssertConnected(server, true, "disconnected as its first ack arrived");
+
+        await server.WaitRunTicks(Limit + 5);
+        await AssertConnected(server, false, "the usual limit doesn't apply after the first ack");
+    }
+
     [Test]
     public async Task TimeWithoutStatesDoesNotCount()
     {

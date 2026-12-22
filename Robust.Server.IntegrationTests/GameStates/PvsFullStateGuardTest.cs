@@ -1,6 +1,7 @@
 using System.Linq;
 using System.Threading.Tasks;
 using NUnit.Framework;
+using Robust.Server.GameStates;
 using Robust.Shared;
 using Robust.Shared.Configuration;
 using Robust.Shared.GameObjects;
@@ -74,15 +75,15 @@ public sealed class PvsFullStateGuardTest : RobustIntegrationTest
     /// takes a few seconds.
     /// </summary>
     [Test]
-    [TestCase(2, false)]
-    [TestCase(10, true)]
-    public async Task FullStatesFromAnyTickAreLimited(int limit, bool connected)
+    [TestCase(2, 2)]
+    [TestCase(10, 4)]
+    public async Task FullStatesFromAnyTickAreLimited(int limit, int built)
     {
         await using var pair = await Start(interval: "0", limit: limit);
         var (client, server) = pair;
         var clientNet = client.ResolveDependency<IClientNetManager>();
 
-        for (var i = 0; i < 4 && clientNet.IsConnected; i++)
+        for (var i = 0; i < 4; i++)
         {
             await Request(client, clientNet, (uint) (5 + i));
             await RunTicksSync(server, client, 10);
@@ -90,7 +91,8 @@ public sealed class PvsFullStateGuardTest : RobustIntegrationTest
         }
 
         await RunTicksSync(server, client, 5);
-        Assert.That(clientNet.IsConnected, Is.EqualTo(connected));
+        Assert.That(clientNet.IsConnected, "asking often is no reason to be disconnected");
+        Assert.That(server.System<PvsSystem>().PlayerData.Values.Single().FullStates, Is.EqualTo(built));
     }
 
     private static async Task Request(ClientIntegrationInstance client, IClientNetManager clientNet, uint tick)

@@ -28,7 +28,10 @@ internal sealed partial class PvsSystem
 
         // Lupine: before the check below, which drops every ack older than a state that was sent reliably.
         if (ackedTick > sessionData.LastClientAck)
+        {
             sessionData.LastClientAck = ackedTick;
+            sessionData.AckWaitStart = _gameTiming.CurTick.Value; // See PvsSystem.AckGuard.cs.
+        }
 
         // Lupine: no lock. The send job no longer writes LastReceivedAck; it leaves a reliable send in ReliableAck,
         // which ProcessQueuedAcks merges in once that job is done.

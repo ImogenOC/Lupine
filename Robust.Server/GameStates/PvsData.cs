@@ -130,7 +130,8 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     public GameTick LastClientAck;
 
     /// <summary>
-    /// Lupine: the tick from which the wait for a client ack counts, unless one came later; see PvsSystem.AckGuard.cs.
+    /// Lupine: the tick on which the last new client ack arrived, or on which states began to be sent; see
+    /// PvsSystem.AckGuard.cs.
     /// </summary>
     public uint AckWaitStart;
 

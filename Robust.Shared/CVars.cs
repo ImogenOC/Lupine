@@ -413,9 +413,9 @@ namespace Robust.Shared
             CVarDef.Create("net.pvs_full_state_repeat_interval", 5f, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
-        /// Lupine: disconnect a client, asking it to reconnect, once it has requested and been sent more than this many
-        /// full states within <see cref="NetPvsFullStateWindow"/> seconds, from whatever ticks. Each one builds everything
-        /// in view from nothing and holds up the game thread. 0 turns this off.
+        /// Lupine: once a client has requested and been sent this many full states within
+        /// <see cref="NetPvsFullStateWindow"/> seconds, from whatever ticks, it gets one every 9 seconds at most instead of
+        /// one a second. Each one builds everything in view from nothing and holds up the game thread. 0 turns this off.
         /// </summary>
         public static readonly CVarDef<int> NetPvsFullStateLimit =
             CVarDef.Create("net.pvs_full_state_limit", 20, CVar.ARCHIVE | CVar.SERVERONLY);
@@ -427,9 +427,8 @@ namespace Robust.Shared
             CVarDef.Create("net.pvs_full_state_window", 300f, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
-        /// Lupine: disconnect a client, asking it to reconnect, once the newest game state it has acknowledged itself is
-        /// more than this many seconds old, counted in ticks. Its first one may take three times as long. 0 turns this
-        /// off.
+        /// Lupine: disconnect a client, asking it to reconnect, once it has acknowledged no new game state itself for more
+        /// than this many seconds, counted in ticks. Its first one may take three times as long. 0 turns this off.
         /// </summary>
         public static readonly CVarDef<float> NetPvsAckTimeout =
             CVarDef.Create("net.pvs_ack_timeout", 60f, CVar.ARCHIVE | CVar.SERVERONLY);

@@ -51,15 +51,22 @@ internal sealed partial class PvsSystem
     }
 
     /// <summary>
-    /// Counts a full state that is about to be built, whatever tick the client asked from (that number is its own), and
-    /// disconnects a client that gets more than net.pvs_full_state_limit in net.pvs_full_state_window seconds. True if
-    /// it was disconnected.
+    /// The wait once a client has had net.pvs_full_state_limit full states. A stock client asks again after 10 seconds,
+    /// so this is a little less: at 10, one that arrives slightly early would have to wait for the one after it.
     /// </summary>
-    private bool TookTooManyFullStates(ICommonSession session, PvsSession pvsSession)
+    private static readonly TimeSpan FullStateSlowCooldown = TimeSpan.FromSeconds(9);
+
+    /// <summary>
+    /// Counts a full state that is about to be built, whatever tick the client asked from (that number is its own), and
+    /// says how long until the next one. A client that gets net.pvs_full_state_limit of them within
+    /// net.pvs_full_state_window seconds has to wait longer for the rest of that time. It isn't disconnected: a stock
+    /// client asks again each time it can't apply an entity's state, and it would come back to the same entity.
+    /// </summary>
+    private TimeSpan CountFullState(ICommonSession session, PvsSession pvsSession)
     {
         var limit = _configManager.GetCVar(CVars.NetPvsFullStateLimit);
         if (limit <= 0)
-            return false;
+            return FullStateRequestCooldown;
 
         var now = _gameTiming.RealTime;
         var window = TimeSpan.FromSeconds(_configManager.GetCVar(CVars.NetPvsFullStateWindow));
@@ -69,13 +76,16 @@ internal sealed partial class PvsSystem
             pvsSession.FullStates = 0;
         }
 
-        if (++pvsSession.FullStates <= limit || session.Channel is not { } channel)
-            return false;
+        pvsSession.FullStates++;
+        if (pvsSession.FullStates < limit)
+            return FullStateRequestCooldown;
 
-        Log.Warning($"Client {session} requested {pvsSession.FullStates} full states within {window.TotalSeconds} s; " +
-                    "disconnecting it so it reconnects.");
-        pvsSession.FullStates = 0;
-        channel.Disconnect("Your game kept asking the server to start over. Please reconnect.");
-        return true;
+        if (pvsSession.FullStates == limit)
+        {
+            Log.Warning($"Client {session} requested {limit} full states within {window.TotalSeconds} s; it now gets one " +
+                        $"every {FullStateSlowCooldown.TotalSeconds} s at most.");
+        }
+
+        return FullStateSlowCooldown;
     }
 }
