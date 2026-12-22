@@ -7,6 +7,8 @@ using Robust.Server.GameObjects;
 using Robust.Shared;
 using Robust.Shared.Configuration;
 using Robust.Shared.GameObjects;
+using Robust.Shared.Input;
+using Robust.Shared.Map;
 using Robust.Shared.Network;
 using Robust.Shared.Network.Messages;
 using Robust.Shared.Serialization;
@@ -67,6 +69,41 @@ internal sealed partial class MessageTickLimitTest : RobustIntegrationTest
             Assert.That(config.QueuedMessages, Is.Zero);
             Assert.That(system.Received, Is.EqualTo(1));
         });
+    }
+
+    [Test]
+    public async Task InputIsHandledWithinTheLimit()
+    {
+        await using var pair = await Start();
+        var (client, server) = pair;
+        var (entities, _) = Managers(server);
+        var session = server.PlayerMan.Sessions.Single();
+        var last = entities.GetLastMessageSequence(session);
+
+        await client.WaitPost(() => client.ResolveDependency<IClientNetManager>().ClientSendMessage(new MsgInputCmds
+        {
+            PreviousSequence = last,
+            Commands = [Command(last + 1, uint.MaxValue), Command(last + 2, 5)],
+        }));
+        await server.WaitRunTicks(5);
+        Assert.That(entities.QueuedMessages, Is.EqualTo(2));
+
+        // The second carries a tick long past, but never goes before the first.
+        await server.WaitRunTicks(LimitTicks + 5);
+        Assert.Multiple(() =>
+        {
+            Assert.That(entities.QueuedMessages, Is.Zero);
+            Assert.That(entities.GetLastMessageSequence(session), Is.EqualTo(last + 2));
+        });
+
+        static FullInputCmdMessage Command(uint sequence, uint tick)
+        {
+            return new FullInputCmdMessage(new GameTick(tick), 0, new KeyFunctionId(1), BoundKeyState.Up,
+                NetCoordinates.Invalid, ScreenCoordinates.Invalid, NetEntity.Invalid)
+            {
+                InputSequence = sequence,
+            };
+        }
     }
 
     [Test]

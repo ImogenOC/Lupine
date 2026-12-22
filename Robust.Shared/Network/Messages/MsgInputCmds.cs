@@ -247,8 +247,8 @@ public sealed class MsgInputCmds : NetMessage
             var entity = (flags & CommandFlags.SameCoordinatesEntity) != 0
                 ? state.Coordinates.NetEntity
                 : new NetEntity(buffer.ReadVariableInt32());
-            var x = buffer.ReadFloat();
-            var y = buffer.ReadFloat();
+            var x = ReadFloat(buffer, serializer);
+            var y = ReadFloat(buffer, serializer);
             state.Coordinates = new NetCoordinates(entity, x, y);
         }
 
@@ -262,8 +262,8 @@ public sealed class MsgInputCmds : NetMessage
             }
             else
             {
-                x = buffer.ReadFloat();
-                y = buffer.ReadFloat();
+                x = ReadFloat(buffer, serializer);
+                y = ReadFloat(buffer, serializer);
             }
 
             var window = (flags & CommandFlags.SameWindow) != 0
@@ -287,6 +287,15 @@ public sealed class MsgInputCmds : NetMessage
         {
             InputSequence = sequence,
         };
+    }
+
+    /// <summary>
+    /// Lupine: these don't go through the serializer, so NaN is left out here if that is what it is set to do.
+    /// </summary>
+    private static float ReadFloat(NetIncomingMessage buffer, IRobustSerializer serializer)
+    {
+        var value = buffer.ReadFloat();
+        return float.IsNaN(value) && (serializer.FloatFlags & SerializerFloatFlags.RemoveReadNan) != 0 ? 0 : value;
     }
 
     private static bool IsWhole(float value)

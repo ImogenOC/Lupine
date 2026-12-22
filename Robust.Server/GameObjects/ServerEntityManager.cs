@@ -301,6 +301,9 @@ namespace Robust.Server.GameObjects
                         return;
                 }
 
+                // Lupine: before the sequence state, as in HandleEntityNetworkMessage.
+                tick = NetTickLimit.Clamp(tick, _gameTiming);
+
                 var result = state.QueueInput(previous, sequence, ref tick);
 
                 if (result == InputQueueResult.Stop)
