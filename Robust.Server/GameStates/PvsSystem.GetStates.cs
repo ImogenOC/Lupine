@@ -44,22 +44,29 @@ internal sealed partial class PvsSystem
 
             if (component.LastModifiedTick <= fromTick)
             {
-                if (sendCompList && (!component.SessionSpecific || player == null || EntityManager.CanGetComponentState(component, player)))
+                if (sendCompList && (!component.SessionSpecific || player == null || CanGetState(entityUid, component, player) != false))
                     netComps!.Add(netId);
                 continue;
             }
 
-            if (component.SessionSpecific && player != null && !EntityManager.CanGetComponentState(component, player))
-                continue;
+            if (component.SessionSpecific && player != null)
+            {
+                // Lupine: null when the check itself threw. The component is then left out as below.
+                var allowed = CanGetState(entityUid, component, player);
+                if (allowed == null)
+                    netComps?.Add(netId);
+                if (allowed != true)
+                    continue;
+            }
 
             // Lupine: a state another session already built this tick may be reused; see PvsSystem.SharedStates.cs.
             // BuildState is the upstream handler call and full-state fallback, moved there unchanged.
-            IComponentState? state;
-            var excludeReplays = false;
-            if (player != null && _shareStates)
-                state = GetSharedState(entityUid, component, netId, fromTick, player, ref stateEv);
-            else
-                state = BuildState(entityUid, component, netId, fromTick, player, ref stateEv, out excludeReplays);
+            if (!TryBuildState(entityUid, component, netId, fromTick, player, ref stateEv, out var state, out var excludeReplays))
+            {
+                // Left out, but still listed: a client removes the components that are missing from the list.
+                netComps?.Add(netId);
+                continue;
+            }
 
             if (excludeReplays && player == null)
                 continue;
@@ -102,7 +109,6 @@ internal sealed partial class PvsSystem
     /// </summary>
     private EntityState GetFullEntityState(ICommonSession player, EntityUid entityUid, MetaDataComponent meta)
     {
-        var bus = EntityManager.EventBusInternal;
         var changed = GetComponentChangeList(meta.NetComponents.Count);
         var stateEv = new ComponentGetState(player, GameTick.Zero);
 
@@ -115,10 +121,22 @@ internal sealed partial class PvsSystem
             if (component.SendOnlyToOwner && player.AttachedEntity != entityUid)
                 continue;
 
-            if (component.SessionSpecific && !EntityManager.CanGetComponentState(bus, component, player))
-                continue;
+            if (component.SessionSpecific)
+            {
+                var allowed = CanGetState(entityUid, component, player);
+                if (allowed == null)
+                    netComps.Add(netId);
+                if (allowed != true)
+                    continue;
+            }
 
-            var state = ComponentState(entityUid, component, netId, ref stateEv, out _);
+            // Lupine: left out if it throws; see TryBuildState.
+            if (!TryGetFullState(entityUid, component, netId, ref stateEv, out var state))
+            {
+                netComps.Add(netId);
+                continue;
+            }
+
             DebugTools.Assert(state is not IComponentDeltaState);
             changed.Add(new ComponentChange(netId, state, component.LastModifiedTick));
             netComps.Add(netId);

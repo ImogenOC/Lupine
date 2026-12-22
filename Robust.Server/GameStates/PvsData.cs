@@ -58,6 +58,12 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     public (GameTick ToTick, List<PvsIndex> PreviouslySent)? LastSent;
 
     /// <summary>
+    /// Lupine: tick of the last list in <see cref="PreviouslySent"/> that entities leaving view were worked out against,
+    /// while states for this session are failing. Zero otherwise. See PvsSystem.StateErrors.cs.
+    /// </summary>
+    public GameTick LeaveFrom;
+
+    /// <summary>
     /// Visible chunks, sorted by proximity to the client's viewers.
     /// </summary>
     public readonly List<(PvsChunk Chunk, float ChebyshevDistance)> Chunks = new();

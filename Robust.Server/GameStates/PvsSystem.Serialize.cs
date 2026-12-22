@@ -56,6 +56,8 @@ internal sealed partial class PvsSystem
         {
             var source = i >= 0 ? _sessions[i].Session.ToString() : "replays";
             Log.Log(LogLevel.Error, e, $"Caught exception while serializing game state for {source}.");
+            if (i >= 0)
+                OnSessionStateFailed(_sessions[i]); // Lupine
 #if !EXCEPTION_TOLERANCE
             throw;
 #endif
@@ -87,5 +89,6 @@ internal sealed partial class PvsSystem
         RecordTrafficStats(state, data.StateStream); // Wolfgate: net stats
 
         ClearSessionState(data);
+        data.LeaveFrom = GameTick.Zero; // Lupine
     }
 }
