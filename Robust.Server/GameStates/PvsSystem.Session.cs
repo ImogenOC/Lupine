@@ -53,7 +53,8 @@ internal sealed partial class PvsSystem
             GetAllEntityStates(session);
 
         _playerManager.GetPlayerStates(session.FromTick, session.PlayerStates);
-        BuildDeletions(session);
+        GetDeletions(session);
+        AddEvictions(session); // Lupine
 
         // lastAck varies with each client based on lag and such, we can't just make 1 global state and send it to everyone
 
@@ -70,6 +71,40 @@ internal sealed partial class PvsSystem
                                           || _gameTiming.CurTick > session.LastReceivedAck + (uint) ForceAckThreshold;
 
         return state;
+    }
+
+    private void GetDeletions(PvsSession session)
+    {
+        DebugTools.AssertEqual(session.Deletions.Count, 0);
+
+        // A full state replaces everything the client has, so it doesn't need any deletions.
+        if (session.FromTick == GameTick.Zero)
+            return;
+        var history = session.DeletionHistory;
+        var acked = 0;
+        while (acked < history.Count && history[acked].Tick <= session.FromTick)
+        {
+            acked++;
+        }
+
+        history.RemoveRange(0, acked);
+
+        if (CullingEnabled && !session.DisableCulling)
+        {
+            foreach (var (_, entity) in history)
+            {
+                session.Deletions.Add(entity);
+            }
+
+            return;
+        }
+
+        // Replays and sessions without culling don't track which entities they were sent.
+        for (var i = 0; i < _deletedTick.Count; i++)
+        {
+            if (_deletedTick[i] > session.FromTick)
+                session.Deletions.Add(_deletedEntities[i]);
+        }
     }
 
     private void UpdateSession(PvsSession session)
