@@ -64,6 +64,14 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     public GameTick LeaveFrom;
 
     /// <summary>
+    /// Lupine: first tick at which this session may get another full state because its states keep failing.
+    /// </summary>
+    public GameTick NextResync;
+
+    /// <summary>Lupine: ticks between the last such full state and <see cref="NextResync"/>.</summary>
+    public uint ResyncWait;
+
+    /// <summary>
     /// Lupine: this tick's visible chunks are incomplete, so no state is built from them.
     /// </summary>
     public bool GatherFailed;

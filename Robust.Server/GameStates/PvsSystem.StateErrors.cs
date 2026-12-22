@@ -26,8 +26,13 @@ namespace Robust.Server.GameStates;
 //   longer sees (ResyncFailedSessions). From then on it no longer keeps the deletion history from being culled.
 internal sealed partial class PvsSystem
 {
-    /// <summary>Longest wait before a component that keeps failing is tried again.</summary>
+    /// <summary>
+    /// Longest wait before a component that keeps failing is tried again, or a session gets another full state.
+    /// </summary>
     private const uint MaxStateRetryTicks = 300;
+
+    /// <summary>First wait between two full states for a session that keeps failing.</summary>
+    private const uint MinResyncWait = DirtyBufferSize * 2;
 
     /// <summary>Most sessions <see cref="ResyncFailedSessions"/> resets in a tick.</summary>
     private const int MaxResyncsPerTick = 4;
@@ -197,17 +202,24 @@ internal sealed partial class PvsSystem
 
     /// <summary>
     /// Gives sessions whose state failed for too long a full state next. Clearing a session's data takes a while, so only
-    /// a few are done in a tick. Runs on the main thread before states are built.
+    /// a few are done in a tick. When only full states work, a session is back here every DirtyBufferSize ticks, so the
+    /// wait for the next one doubles. Runs on the main thread before states are built.
     /// </summary>
     private void ResyncFailedSessions()
     {
+        var curTick = _gameTiming.CurTick;
         var left = MaxResyncsPerTick;
         foreach (var session in _sessions)
         {
-            if (session.RequestedFull || !IsLeaveListLost(session))
+            if (session.RequestedFull || !IsLeaveListLost(session) || curTick < session.NextResync)
                 continue;
 
-            Log.Warning($"The game state of {session.Session} failed for {_gameTiming.CurTick.Value - session.LeaveFrom.Value} ticks; sending a full state next.");
+            session.ResyncWait = curTick > session.NextResync + MaxStateRetryTicks
+                ? MinResyncWait
+                : Math.Clamp(session.ResyncWait * 2, MinResyncWait, MaxStateRetryTicks);
+            session.NextResync = curTick + session.ResyncWait;
+
+            Log.Warning($"The game state of {session.Session} failed for {curTick.Value - session.LeaveFrom.Value} ticks; sending a full state next.");
             ForceFullState(session);
             if (--left == 0)
                 return;
@@ -260,8 +272,8 @@ internal sealed partial class PvsSystem
 
         ClearSessionState(session);
 
-        // The client still needs the deletions since its last ack, unless a full state is next.
-        if (!session.RequestedFull)
+        // The client still needs the deletions since its last ack, unless it is due a full state.
+        if (!session.RequestedFull && !IsLeaveListLost(session))
             InterlockedHelper.Min(ref _oldestAck, session.FromTick.Value);
     }
 }

@@ -234,6 +234,46 @@ public sealed class PvsStateErrorTest : RobustIntegrationTest
     }
 
     /// <summary>
+    /// Every state fails except a full one. The full states that follow must get further apart.
+    /// </summary>
+    [Test]
+    public async Task FailureThatSparesFullStatesIsResyncedLessOften()
+    {
+        await using var pair = await StartPair();
+        var (client, server) = pair;
+        var (player, _, others) = await Join(client, server, 5);
+        var entMan = server.EntMan;
+        var nets = others.Select(x => entMan.GetNetEntity(x)).ToArray();
+
+        // Debug builds throw the exception again. With more sessions the job runs in parallel, which catches it.
+        var dummies = await server.AddDummySessions(3);
+        PvsStateErrorTestComponent comp = default!;
+        await server.WaitPost(() =>
+        {
+            foreach (var dummy in dummies)
+            {
+                server.PlayerMan.JoinGame(dummy);
+            }
+
+            comp = entMan.AddComponent<PvsStateErrorTestComponent>(player);
+            comp.ThrowOnDelta = true;
+        });
+
+        await RunTicksSync(server, client, 400);
+        await server.WaitPost(() => comp.ThrowOnDelta = false);
+        Assert.That(comp.FullStates, Is.InRange(2, 7));
+
+        await RunTicksSync(server, client, 20);
+        await client.WaitAssertion(() =>
+        {
+            foreach (var net in nets)
+            {
+                AssertInView(client, client.EntMan.GetEntity(net));
+            }
+        });
+    }
+
+    /// <summary>
     /// A grid drops out of the force-send list in the tick that a state fails. It is only sent once more then, for the
     /// leave job to see it, so that has to happen again in the next state.
     /// </summary>
@@ -364,6 +404,8 @@ public sealed partial class PvsStateErrorTestComponent : Component
 {
     public PvsStateErrorStage? ThrowOn;
     public bool ThrowOnExpand;
+    public bool ThrowOnDelta;
+    public int FullStates;
     public int Expanded;
 
     public override bool SessionSpecific => true;
@@ -394,7 +436,11 @@ public sealed partial class PvsStateErrorTestSystem : EntitySystem
     private void OnExpand(Entity<PvsStateErrorTestComponent> ent, ref ExpandPvsEvent args)
     {
         ent.Comp.Expanded++;
-        if (ent.Comp.ThrowOnExpand)
+        var full = EntityManager.System<PvsSystem>().PlayerData[args.Session].RequestedFull;
+        if (full)
+            ent.Comp.FullStates++;
+
+        if (ent.Comp.ThrowOnExpand || ent.Comp.ThrowOnDelta && !full)
             throw new InvalidOperationException("Test exception while building a session's state");
     }
 }
