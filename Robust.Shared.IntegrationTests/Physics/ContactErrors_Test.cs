@@ -218,6 +218,32 @@ internal sealed class ContactErrors_Test : RobustIntegrationTest
     }
 
     /// <summary>
+    /// A body whose wake event throws is awake all the same, and is simulated.
+    /// </summary>
+    [Test]
+    public async Task ThrowingWakeEventStillWakesTheBody()
+    {
+        var test = await Setup();
+        await test.Server.WaitAssertion(() =>
+        {
+            var uid = test.SpawnBody(new Vector2(0f, 50f), test.MapId);
+            var body = test.EntMan.GetComponent<PhysicsComponent>(uid);
+            test.Physics.Update(Step);
+            test.Physics.SetAwake((uid, body), false);
+
+            test.Comp(uid).ThrowOn = ContactErrorStage.Wake;
+            Assert.That(() => test.Physics.SetAwake((uid, body), true), Throws.TypeOf<InvalidOperationException>());
+            test.Comp(uid).ThrowOn = ContactErrorStage.None;
+
+            Assert.That(body.Awake);
+            test.Physics.SetLinearVelocity(uid, new Vector2(1f, 0f), body: body);
+            var before = test.Xforms.GetWorldPosition(uid).X;
+            test.Physics.Update(Step);
+            Assert.That(test.Xforms.GetWorldPosition(uid).X, Is.GreaterThan(before));
+        });
+    }
+
+    /// <summary>
     /// A pair that throws every step is logged once, with both entities named.
     /// </summary>
     [Test]
@@ -339,6 +365,7 @@ internal enum ContactErrorStage : byte
     Start,
     End,
     Parent,
+    Wake,
 }
 
 [RegisterComponent]
@@ -359,6 +386,7 @@ internal sealed partial class ContactErrorTestSystem : EntitySystem
         SubscribeLocalEvent<ContactErrorTestComponent, StartCollideEvent>(OnStart);
         SubscribeLocalEvent<ContactErrorTestComponent, EndCollideEvent>(OnEnd);
         SubscribeLocalEvent<ContactErrorTestComponent, EntParentChangedMessage>(OnParent);
+        SubscribeLocalEvent<ContactErrorTestComponent, PhysicsWakeEvent>(OnWake);
     }
 
     private void OnPrevent(Entity<ContactErrorTestComponent> ent, ref PreventCollideEvent args)
@@ -381,6 +409,11 @@ internal sealed partial class ContactErrorTestSystem : EntitySystem
     private void OnParent(Entity<ContactErrorTestComponent> ent, ref EntParentChangedMessage args)
     {
         MaybeThrow(ent, ContactErrorStage.Parent);
+    }
+
+    private void OnWake(Entity<ContactErrorTestComponent> ent, ref PhysicsWakeEvent args)
+    {
+        MaybeThrow(ent, ContactErrorStage.Wake);
     }
 
     private static void MaybeThrow(Entity<ContactErrorTestComponent> ent, ContactErrorStage stage)
