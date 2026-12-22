@@ -67,8 +67,11 @@ namespace Robust.Shared.Network
             public int Errors;
             public long ErrorsStart;
 
-            /// <summary>Lupine: checks in a row that found no room to send; see NetManager.SendBacklog.cs.</summary>
-            public int BacklogChecks;
+            /// <summary>
+            /// Lupine: for each Lidgren channel, the message it waits to have acknowledged and for how many checks. Null
+            /// until something has had to wait; see NetManager.SendBacklog.cs.
+            /// </summary>
+            public (int WaitingFor, int Checks)[]? Backlog;
 
             /// <inheritdoc />
             public bool Refused { get; set; }

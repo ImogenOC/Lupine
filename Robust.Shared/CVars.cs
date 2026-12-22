@@ -441,8 +441,8 @@ namespace Robust.Shared
             CVarDef.Create("net.login_timeout", 60f, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
-        /// Lupine: disconnect a client, asking it to reconnect, once reliable messages to it have been waiting for room
-        /// without a break for this many seconds after it joined. Nothing else limits how many wait. 0 turns this off.
+        /// Lupine: disconnect a client, asking it to reconnect, once it has acknowledged none of the reliable messages
+        /// waiting for it for this many seconds. One that is slow but still takes them stays. 0 turns this off.
         /// </summary>
         public static readonly CVarDef<int> NetSendBacklogTimeout =
             CVarDef.Create("net.send_backlog_timeout", 60, CVar.ARCHIVE | CVar.SERVERONLY);
@@ -499,8 +499,9 @@ namespace Robust.Shared
             CVarDef.Create("net.client_message_max_bytes", 4 * 1024 * 1024, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
-        /// Lupine: whether the server refuses sets and dictionaries from clients with more than 4,096 keys, which can be
-        /// chosen to take very long to read. A client that sends one is disconnected. Read once, at startup.
+        /// Lupine: whether the server reads sets and dictionaries from clients in a way that picked keys can't slow down.
+        /// Plain keys get a random hash, and a client that sends a collection with more than 4,096 keys is disconnected.
+        /// Read once, at startup.
         /// </summary>
         public static readonly CVarDef<bool> NetClientCollectionLimit =
             CVarDef.Create("net.client_collection_limit", true, CVar.ARCHIVE | CVar.SERVERONLY);

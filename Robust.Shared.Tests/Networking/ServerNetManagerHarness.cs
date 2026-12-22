@@ -33,6 +33,9 @@ internal sealed class ServerNetManagerHarness : IDisposable
     /// <summary>What the server waits for before a connection counts as complete.</summary>
     public Task TransferHandshake = Task.CompletedTask;
 
+    /// <summary>Raised for each message the client gets.</summary>
+    public event Action? Received;
+
     /// <summary>What the server's serializer is set to.</summary>
     public SerializerFloatFlags FloatFlags;
 
@@ -172,6 +175,9 @@ internal sealed class ServerNetManagerHarness : IDisposable
         Server.ProcessPackets();
         while (Client.ReadMessage() is { } message)
         {
+            if (message.MessageType == NetIncomingMessageType.Data)
+                Received?.Invoke();
+
             Client.Recycle(message);
         }
     }
