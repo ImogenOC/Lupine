@@ -192,8 +192,8 @@ internal sealed partial class PvsSystem
     }
 
     /// <summary>
-    /// Whether a session's state has failed for so long that what left its view since can't be worked out. The list is
-    /// still in the history one tick longer, but adding that tick's own would push it out while it is in use.
+    /// Whether a session's state has failed for so long that what left its view since can't be worked out. The history
+    /// always holds more than this many ticks, so the list isn't pushed out while it is in use.
     /// </summary>
     private bool IsLeaveListLost(PvsSession session)
     {
@@ -271,6 +271,13 @@ internal sealed partial class PvsSystem
         session.StateStream = null;
 
         ClearSessionState(session);
+
+        // A full state is next, so none of the deletions until now are needed. Nothing else trims these while it fails.
+        if (session.RequestedFull)
+            session.DeletionHistory.Clear();
+
+        // The client got nothing to ack, so this tick doesn't count against it; see PvsSystem.AckGuard.cs.
+        session.AckWaitStart++;
 
         // The client still needs the deletions since its last ack, unless it is due a full state.
         if (!session.RequestedFull && !IsLeaveListLost(session))

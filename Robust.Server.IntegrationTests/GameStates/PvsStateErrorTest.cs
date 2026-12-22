@@ -274,6 +274,53 @@ public sealed class PvsStateErrorTest : RobustIntegrationTest
     }
 
     /// <summary>
+    /// A client can't ack what it wasn't sent, and didn't ask for the full states that follow. Neither counts against it.
+    /// </summary>
+    [Test]
+    public async Task FailedStatesDoNotCountAgainstTheClient([Values] bool onlyDeltas)
+    {
+        await using var pair = await StartPair();
+        var (client, server) = pair;
+        var (player, session, _) = await Join(client, server, 1);
+        var entMan = server.EntMan;
+        var pvs = server.System<PvsSystem>();
+        const float timeout = 2f;
+
+        // Debug builds throw the exception again. With more sessions the job runs in parallel, which catches it.
+        var dummies = await server.AddDummySessions(3);
+        await server.WaitPost(() =>
+        {
+            foreach (var dummy in dummies)
+            {
+                server.PlayerMan.JoinGame(dummy);
+            }
+
+            server.ResolveDependency<IConfigurationManager>().SetCVar(CVars.NetPvsAckTimeout, timeout);
+            var comp = entMan.AddComponent<PvsStateErrorTestComponent>(player);
+            comp.ThrowOnDelta = onlyDeltas;
+            comp.ThrowOnExpand = !onlyDeltas;
+        });
+
+        // Long enough for several full states, with more than the timeout between them.
+        var limit = (int) (timeout * server.Timing.TickRate);
+        await RunTicksSync(server, client, limit * 6);
+        Assert.That(session.Channel.IsConnected, "disconnected for not acking states it was never sent");
+        Assert.That(pvs.PlayerData[session].FullStates, Is.Zero, "the server's own full states count towards the client's limit");
+
+        // Back to normal, the timeout applies again.
+        await server.WaitPost(() =>
+        {
+            var comp = entMan.GetComponent<PvsStateErrorTestComponent>(player);
+            comp.ThrowOnDelta = false;
+            comp.ThrowOnExpand = false;
+        });
+        await RunTicksSync(server, client, 20);
+        Assert.That(session.Channel.IsConnected);
+        await server.WaitRunTicks(limit + 10);
+        Assert.That(session.Channel.IsConnected, Is.False, "a client that stopped acking is still connected");
+    }
+
+    /// <summary>
     /// A grid drops out of the force-send list in the tick that a state fails. It is only sent once more then, for the
     /// leave job to see it, so that has to happen again in the next state.
     /// </summary>
