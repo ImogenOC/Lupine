@@ -11,7 +11,7 @@ namespace Robust.Shared.Serialization;
 /// <summary>
 /// Lupine: replaces NetSerializer's handling of hash sets and dictionaries for data from clients. Whoever picks the keys
 /// could have them all land in one bucket, and filling the collection then takes time that grows with the square of their
-/// number. So plain keys are hashed with <see cref="SeededComparer{T}"/>, and for the rest there is a limit on how many.
+/// number. So they are hashed with <see cref="SeededComparer{T}"/>, and there is a limit on how many there can be.
 /// The bytes, and the keys and values that are read, are the same.
 /// </summary>
 internal sealed class NetLimitedCollectionSerializer : IStaticTypeSerializer

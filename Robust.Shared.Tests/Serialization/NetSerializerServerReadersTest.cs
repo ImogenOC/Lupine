@@ -6,6 +6,7 @@ using NUnit.Framework;
 using NUnit.Framework.Constraints;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Maths;
+using Robust.Shared.Network;
 using Robust.Shared.Serialization;
 
 namespace Robust.Shared.Tests.Serialization;
@@ -101,7 +102,7 @@ internal sealed class NetSerializerServerReadersTest
 
     /// <summary>Keys that all fall into one bucket with the usual hash are spread out.</summary>
     [Test]
-    public void PlainKeysAreSpread()
+    public void KeysAreSpread()
     {
         const int buckets = 5003;
         const int count = 2000;
@@ -112,7 +113,10 @@ internal sealed class NetSerializerServerReadersTest
             Assert.That(Spread(i => new NetEntity(i * buckets)), Is.GreaterThan(count / 2));
             Assert.That(Spread(i => (ByteEnum) i), Is.GreaterThan(200)); // It only has 256 values.
             Assert.That(Spread(i => ((long) i << 32) | (uint) i), Is.GreaterThan(count / 2));
+            Assert.That(Spread(i => TimeSpan.FromTicks(((long) i << 32) | (uint) i)), Is.GreaterThan(count / 2));
             Assert.That(Spread(i => new Vector2i(i, i * 397)), Is.GreaterThan(count / 2));
+            Assert.That(Spread(i => new NetUserId(new Guid(i, 0, 0, new byte[8]))), Is.GreaterThan(count / 2));
+            Assert.That(Spread(i => new OwnHash(i * buckets)), Is.GreaterThan(count / 2));
         });
         Assert.That(SeededComparer<string>.Instance, Is.Null, "strings have a seed of their own");
 
@@ -143,6 +147,12 @@ internal sealed class NetSerializerServerReadersTest
     }
 
     private enum ByteEnum : byte;
+
+    /// <summary>As many of a game's own keys do it.</summary>
+    private readonly record struct OwnHash(int Value)
+    {
+        public override int GetHashCode() => Value;
+    }
 
     private static byte[] Write(Serializer serializer, object? value)
     {

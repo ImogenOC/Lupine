@@ -500,7 +500,7 @@ namespace Robust.Shared
 
         /// <summary>
         /// Lupine: whether the server reads sets and dictionaries from clients in a way that picked keys can't slow down.
-        /// Plain keys get a random hash, and a client that sends a collection with more than 4,096 keys is disconnected.
+        /// Keys get a random hash, and a client that sends a collection with more than 4,096 keys is disconnected.
         /// Read once, at startup.
         /// </summary>
         public static readonly CVarDef<bool> NetClientCollectionLimit =
