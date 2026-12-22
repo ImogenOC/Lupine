@@ -1008,6 +1008,11 @@ namespace Robust.Shared.Network
                 return;
             }
 
+            // Lupine: the transfer socket connects on another thread, so its end of the handshake can get here after the
+            // disconnect has been handled. Nothing would ever end the session of a channel that is already gone.
+            if (!_channels.TryGetValue(sender, out var current) || current != channel)
+                return;
+
             _logger.Info("{ConnectionEndpoint}: Connected", channel.RemoteEndPoint);
 
             OnConnected(channel);
