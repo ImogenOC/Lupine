@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.InteropServices;
 using Robust.Shared;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Timing;
@@ -8,7 +7,7 @@ using Robust.Shared.Utility;
 
 namespace Robust.Server.GameStates;
 
-// Wolfgate: evicts long-unseen entities from clients and builds per-session deletion lists.
+// Wolfgate: evicts long-unseen entities from clients.
 //
 // A client never drops an entity that left its view; it parks it in nullspace and keeps it until it reconnects.
 // A ghost touring the sector ends up holding the whole sector, and frame time collapses under the GC. The server
@@ -41,7 +40,7 @@ internal sealed partial class PvsSystem
             var evicted = 0;
             foreach (var root in session.EvictedRoots)
             {
-                // A root deleted on the server takes its descendants with it through the global deletion list.
+                // A root deleted on the server lists its descendants in the session's deletion history.
                 if (TryGetEntity(root, out var uid) && _xformQuery.TryGetComponent(uid, out var xform))
                     evicted += EvictDescendants(session, xform, curTick, _evictStack, skipForceHeld: false);
             }
@@ -75,7 +74,7 @@ internal sealed partial class PvsSystem
                     continue;
                 }
 
-                // Deleting takes its descendants along, through the global deletion list.
+                // Deleting takes its descendants along, through the session's deletion history.
                 if (meta.EntityLifeStage >= EntityLifeStage.Terminating)
                     continue;
 
@@ -159,7 +158,7 @@ internal sealed partial class PvsSystem
             if (entry.LastSeen == GameTick.Zero || entry.LastSeen >= cutoff)
                 continue;
 
-            // Deleted but not yet returned to the free list: the global deletion list already covers it.
+            // Deleted but not yet returned to the free list: the session's deletion history already covers it.
             ref var meta = ref _metadataMemory.GetRef(index);
             if (meta.LifeStage >= EntityLifeStage.Terminating)
                 continue;
@@ -207,22 +206,14 @@ internal sealed partial class PvsSystem
     }
 
     /// <summary>
-    /// Fills <see cref="PvsSession.Deletions"/> with the deletions this client still needs: global deletions newer
-    /// than its last ack and its own evictions. Evictions the client has acked are dropped.
+    /// Adds this client's own evictions to <see cref="PvsSession.Deletions"/>, after <see cref="GetDeletions"/> has
+    /// put in the entities deleted on the server. Evictions the client has acked are dropped. An evicted entity has
+    /// its PVS data reset, so deleting it on the server later doesn't list it a second time.
     /// </summary>
-    private void BuildDeletions(PvsSession session)
+    private void AddEvictions(PvsSession session)
     {
         var fromTick = session.FromTick;
         var deletions = session.Deletions;
-        deletions.Clear();
-
-        var deleted = CollectionsMarshal.AsSpan(_deletedEntities);
-        var ticks = CollectionsMarshal.AsSpan(_deletedTick);
-        for (var i = 0; i < deleted.Length; i++)
-        {
-            if (ticks[i] > fromTick)
-                deletions.Add(deleted[i]);
-        }
 
         var evicted = session.Evicted;
         for (var i = evicted.Count - 1; i >= 0; i--)

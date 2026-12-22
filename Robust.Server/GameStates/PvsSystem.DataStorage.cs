@@ -203,6 +203,7 @@ internal sealed partial class PvsSystem
     private void ClearPlayerPvsData(PvsSession session)
     {
         session.DataMemory.Clear();
+        session.SentUnculled = false;
 
         // The client is about to receive a full state and drop everything else, so pending evictions are moot.
         session.Evicted.Clear();

@@ -376,6 +376,9 @@ namespace Robust.Shared
         /// Maximum allowed delay between the current tick and a client's last acknowledged tick before we send the
         /// next game state reliably and simply force update the acked tick,
         /// </summary>
+        /// <remarks>
+        /// The server also remembers which entities it sent to each client for this many ticks.
+        /// </remarks>
         public static readonly CVarDef<int> NetForceAckThreshold =
             CVarDef.Create("net.force_ack_threshold", 60, CVar.ARCHIVE | CVar.SERVERONLY);
 
@@ -429,6 +432,18 @@ namespace Robust.Shared
             CVarDef.Create("net.pvs_enter_budget", 200, CVar.ARCHIVE | CVar.REPLICATED | CVar.CLIENT);
 
         /// <summary>
+        /// Most entering entities a client can have unacknowledged at once. Game states are unreliable, so an entering
+        /// entity is resent in every state until the client acks one containing it. Without a limit, a burst of entities
+        /// (e.g. a shuttle docking) makes every state carry roughly ping / tick length times the normal amount of entering
+        /// entities. This means high-ping clients load a burst in more slowly instead.
+        /// </summary>
+        /// <remarks>
+        /// Values below <see cref="NetPVSEntityEnterBudget"/> also lower that budget.
+        /// </remarks>
+        public static readonly CVarDef<int> NetPvsUnackedEnterBudget =
+            CVarDef.Create("net.pvs_unacked_enter_budget", 500, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
         /// The amount of pvs-exiting entities that a client will process in a single tick.
         /// </summary>
         public static readonly CVarDef<int> NetPVSEntityExitBudget =
@@ -461,6 +476,13 @@ namespace Robust.Shared
         /// </summary>
         public static readonly CVarDef<bool> NetLogLateMsg =
             CVarDef.Create("net.log_late_msg", true);
+
+        /// <summary>
+        /// Send input commands unreliably, repeating every unacknowledged one each tick, instead of once over a
+        /// reliable channel. Can consume more bandwidth but more resilient to packet loss.
+        /// </summary>
+        public static readonly CVarDef<bool> NetInputRedundant =
+            CVarDef.Create("net.input_redundant", true, CVar.ARCHIVE | CVar.CLIENTONLY);
 
         /// <summary>
         /// Ticks per second on the server.
