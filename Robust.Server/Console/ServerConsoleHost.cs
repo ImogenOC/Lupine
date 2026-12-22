@@ -97,6 +97,8 @@ namespace Robust.Server.Console
             NetManager.RegisterNetMessage<MsgConCmdReg>(message => HandleRegistrationRequest(message.MsgChannel));
             NetManager.RegisterNetMessage<MsgConCompletion>(HandleConCompletions);
             NetManager.RegisterNetMessage<MsgConCompletionResp>();
+
+            NetManager.Disconnect += (_, args) => _sentCommandList.Remove(args.Channel); // Lupine
         }
 
         private void ExecuteInShell(IConsoleShell shell, string command)
@@ -159,8 +161,33 @@ namespace Robust.Server.Console
             return shell.Player == null || _groupController.CanCommand(shell.Player, cmdName);
         }
 
+        // Lupine: the command list is built once and sent once per connection. Building it localises a description and a
+        // help text for every command, and a stock client asks for it once, as it connects.
+        private readonly HashSet<INetChannel> _sentCommandList = new();
+        private MsgConCmdReg? _commandList;
+
+        /// <summary>Lupine: how often the command list has been built. For tests.</summary>
+        internal int CommandListBuilds { get; private set; }
+
+        /// <inheritdoc />
+        protected override void UpdateAvailableCommands()
+        {
+            base.UpdateAvailableCommands();
+            _commandList = null;
+        }
+
         private void HandleRegistrationRequest(INetChannel senderConnection)
         {
+            if (!_sentCommandList.Add(senderConnection))
+                return;
+
+            _commandList ??= BuildCommandList();
+            NetManager.ServerSendMessage(_commandList, senderConnection);
+        }
+
+        private MsgConCmdReg BuildCommandList()
+        {
+            CommandListBuilds++;
             var message = new MsgConCmdReg();
 
             var toolshedCommands = _toolshed.DefaultEnvironment.AllCommands();
@@ -199,7 +226,7 @@ namespace Robust.Server.Console
                 });
             }
 
-            NetManager.ServerSendMessage(message, senderConnection);
+            return message;
         }
 
         private void ProcessCommand(MsgConCmd message)
