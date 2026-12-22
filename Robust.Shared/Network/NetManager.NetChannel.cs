@@ -64,6 +64,8 @@ namespace Robust.Shared.Network
             public int SampleMessages;
             public long SampleBytes;
             public double SampleSeconds;
+            public int Errors;
+            public long ErrorsStart;
 
             /// <summary>Lupine: checks in a row that found no room to send; see NetManager.SendBacklog.cs.</summary>
             public int BacklogChecks;
@@ -75,6 +77,12 @@ namespace Robust.Shared.Network
             public void AddHandlerTime(long elapsed)
             {
                 _manager.AddHandlerTime(this, elapsed);
+            }
+
+            /// <inheritdoc />
+            public bool AddHandlerError()
+            {
+                return _manager.AddHandlerError(this);
             }
 
             /// <summary>

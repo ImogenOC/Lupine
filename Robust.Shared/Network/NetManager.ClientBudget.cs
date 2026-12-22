@@ -41,6 +41,13 @@ public sealed partial class NetManager
         "Game thread time spent on each client's messages, sampled per client about once a second",
         new HistogramConfiguration { Buckets = Histogram.ExponentialBuckets(0.000_1, 2, 14) });
 
+    private static readonly Counter HandlerErrors = Metrics.CreateCounter(
+        "robust_net_client_handler_errors_total",
+        "Exceptions that handling clients' messages threw, the ones too many to log included");
+
+    /// <summary>Seconds within which a client's exceptions count towards net.client_error_limit.</summary>
+    private const int ErrorWindow = 10;
+
     /// <summary>Seconds between log lines about one client that stays over its budget.</summary>
     private const int BudgetLogInterval = 60;
 
@@ -104,6 +111,42 @@ public sealed partial class NetManager
         var now = Stopwatch.GetTimestamp();
         channel.SampleSeconds += (double) elapsed / Stopwatch.Frequency;
         CheckLimit(channel, channel.Budget.AddTime(now, elapsed, _budgetLimits), now);
+    }
+
+    // An exception costs over a hundred microseconds to throw and format, and its log lines push out others. A fault in
+    // the game can make every message of an honest client throw, so disconnecting is left to net.client_budget_enforce.
+    private bool AddHandlerError(NetChannel channel)
+    {
+        HandlerErrors.Inc();
+
+        var limit = _config.GetCVar(CVars.NetClientErrorLimit);
+        if (limit <= 0)
+            return true;
+
+        var now = Stopwatch.GetTimestamp();
+        if (channel.Errors == 0 || Stopwatch.GetElapsedTime(channel.ErrorsStart, now).TotalSeconds > ErrorWindow)
+        {
+            channel.ErrorsStart = now;
+            channel.Errors = 0;
+        }
+
+        channel.Errors++;
+        if (channel.Errors <= limit)
+            return true;
+
+        if (channel.Errors > limit + 1 || channel.Refused)
+            return false;
+
+        _logger.Warning($"{channel.RemoteEndPoint} ({channel.UserName}) caused more than {limit} exceptions within " +
+                        $"{ErrorWindow} s, {(_budgetEnforced ? "disconnecting it" : "not logging the rest of them")}.");
+
+        if (_budgetEnforced)
+        {
+            channel.Refused = true;
+            channel.Disconnect("Your game caused too many errors on the server. Please reconnect.");
+        }
+
+        return false;
     }
 
     /// <summary>Counts a message towards its client's budget before it is read. False if it has to be dropped.</summary>

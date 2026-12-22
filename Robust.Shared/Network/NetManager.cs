@@ -1249,7 +1249,8 @@ namespace Robust.Shared.Network
             }
             catch (Exception e)
             {
-                _logger.Error($"{msg.SenderConnection.RemoteEndPoint}: exception in message handler for {type.Name}:\n{e}");
+                if (!IsServer || channel.AddHandlerError()) // Lupine
+                    _logger.Error($"{msg.SenderConnection.RemoteEndPoint}: exception in message handler for {type.Name}:\n{e}");
             }
 
             return true;

@@ -485,6 +485,14 @@ namespace Robust.Shared
             CVarDef.Create("net.client_budget_burst", 30f, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
+        /// Lupine: exceptions one client's messages may cause within ten seconds. Past that the rest are counted
+        /// (robust_net_client_handler_errors_total) but not logged, and with <see cref="NetClientBudgetEnforce"/> the
+        /// client is disconnected. 0 turns this off.
+        /// </summary>
+        public static readonly CVarDef<int> NetClientErrorLimit =
+            CVarDef.Create("net.client_error_limit", 20, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
         /// This limits the number of new entities that can be sent to a client in a single game state. This exists to
         /// avoid stuttering on the client when it has to spawn a bunch of entities in a single tick. If ever entity
         /// spawning isn't hot garbage, this can be increased.

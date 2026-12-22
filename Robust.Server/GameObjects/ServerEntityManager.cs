@@ -342,7 +342,9 @@ namespace Robust.Server.GameObjects
 #if EXCEPTION_TOLERANCE
             catch (Exception e)
             {
-                _runtimeLog.LogException(e, $"{nameof(DispatchEntityNetworkMessage)}({message.Type})");
+                // Lupine: a client that causes many has the rest only counted.
+                if (message.MsgChannel is not IClientBudgetChannel budget || budget.AddHandlerError())
+                    _runtimeLog.LogException(e, $"{nameof(DispatchEntityNetworkMessage)}({message.Type})");
             }
 #endif
         }

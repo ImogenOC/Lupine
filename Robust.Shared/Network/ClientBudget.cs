@@ -103,4 +103,10 @@ internal interface IClientBudgetChannel
     /// <summary>Counts time spent on a message of this client. Game thread only.</summary>
     /// <param name="elapsed">In <see cref="Stopwatch"/> ticks.</param>
     void AddHandlerTime(long elapsed);
+
+    /// <summary>
+    /// Counts an exception that handling a message of this client threw. Game thread only.
+    /// </summary>
+    /// <returns>False if the client has caused so many that this one shouldn't be logged.</returns>
+    bool AddHandlerError();
 }
