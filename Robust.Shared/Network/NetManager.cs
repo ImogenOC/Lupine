@@ -697,7 +697,7 @@ namespace Robust.Shared.Network
                             break;
 
                         case NetIncomingMessageType.StatusChanged:
-                            HandleStatusChanged(peer, msg);
+                            HandleStatusChangedCaught(peer, msg); // Lupine
                             break;
 
                         default:

@@ -44,6 +44,33 @@ internal sealed class HandlerErrorLimitTest
         Assert.That(handled, Is.EqualTo(Limit + 1));
     }
 
+    /// <summary>A packet that throws before it gets to a handler doesn't take the ones after it along.</summary>
+    [Test]
+    public void OtherPacketsOfTheBatchAreHandled()
+    {
+        var handled = 0;
+        using var harness = new ServerNetManagerHarness();
+        harness.Server.RegisterNetMessage<ErrorTestMessage>(_ => handled++);
+        harness.Server.RegisterNetMessage<UncreatableMessage>(_ => { });
+        harness.ConnectAndLogin();
+
+        UncreatableMessage.Throw = true;
+        try
+        {
+            harness.Send<UncreatableMessage>();
+            harness.Send<ErrorTestMessage>(3);
+            Thread.Sleep(200); // So that they are read together.
+            harness.PumpUntil(() => handled == 3, "packets after the one that threw were lost");
+        }
+        finally
+        {
+            UncreatableMessage.Throw = false;
+        }
+
+        Assert.That(harness.Disconnected, Is.Empty);
+        Assert.That(harness.Log.Count(l => l.Level == LogLevel.Error), Is.EqualTo(1));
+    }
+
     [Test]
     public void RuntimeLogKeepsTheLastOnes()
     {
@@ -90,6 +117,25 @@ internal sealed class HandlerErrorLimitTest
 
     private sealed class ErrorTestMessage : NetMessage
     {
+        public override void ReadFromBuffer(NetIncomingMessage buffer, IRobustSerializer serializer)
+        {
+        }
+
+        public override void WriteToBuffer(NetOutgoingMessage buffer, IRobustSerializer serializer)
+        {
+        }
+    }
+
+    private sealed class UncreatableMessage : NetMessage
+    {
+        public static bool Throw;
+
+        public UncreatableMessage()
+        {
+            if (Throw)
+                throw new InvalidOperationException("test");
+        }
+
         public override void ReadFromBuffer(NetIncomingMessage buffer, IRobustSerializer serializer)
         {
         }

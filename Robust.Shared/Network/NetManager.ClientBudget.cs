@@ -105,9 +105,33 @@ public sealed partial class NetManager
             return true;
 
         var start = Stopwatch.GetTimestamp();
-        var recycle = DispatchNetMessage(msg, preDecrypt);
+        var recycle = true;
+        try
+        {
+            recycle = DispatchNetMessage(msg, preDecrypt);
+        }
+        catch (Exception e)
+        {
+            // The whole batch has been taken from Lidgren by now, so letting this through would lose the rest of it.
+            if (channel.AddHandlerError())
+                _logger.Error($"{channel.RemoteEndPoint}: exception while handling a packet:\n{e}");
+        }
+
         channel.AddHandlerTime(Stopwatch.GetTimestamp() - start);
         return recycle;
+    }
+
+    /// <summary>As <see cref="DispatchWithinBudget"/>, a throw here doesn't lose the other packets of the batch.</summary>
+    private void HandleStatusChangedCaught(NetPeerData peer, NetIncomingMessage msg)
+    {
+        try
+        {
+            HandleStatusChanged(peer, msg);
+        }
+        catch (Exception e) when (IsServer)
+        {
+            _logger.Error($"{msg.SenderConnection?.RemoteEndPoint}: exception while handling a status change:\n{e}");
+        }
     }
 
     private void AddHandlerTime(NetChannel channel, long elapsed)
