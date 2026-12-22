@@ -114,6 +114,26 @@ internal sealed class ClientBudgetTest
     }
 
     [Test]
+    public void ALimitTurnedOnLaterStartsFromNothing()
+    {
+        var limits = new ClientBudgetLimits { BurstSeconds = 1 };
+        var budget = new ClientBudget();
+        for (var i = 0; i < 1000; i++)
+        {
+            budget.AddMessage(Ticks(1 + i), 1000, i % 2 == 0, limits);
+            budget.AddTime(Ticks(1 + i), Ticks(0.4), limits);
+        }
+
+        limits.Messages = 10;
+        limits.Bytes = 10_000;
+        limits.TransferBytes = 10_000;
+        limits.Seconds = 0.5;
+        Assert.That(budget.AddMessage(Ticks(1001), 1000, false, limits), Is.EqualTo(ClientLimit.None));
+        Assert.That(budget.AddMessage(Ticks(1001), 1000, true, limits), Is.EqualTo(ClientLimit.None));
+        Assert.That(budget.AddTime(Ticks(1001), Ticks(0.1), limits), Is.EqualTo(ClientLimit.None));
+    }
+
+    [Test]
     public void OnlyLogsByDefault()
     {
         var handled = 0;

@@ -65,10 +65,16 @@ internal struct ClientBudget
             return;
 
         _drained = now;
-        Messages = Math.Max(0, Messages - elapsed * limits.Messages);
-        Bytes = Math.Max(0, Bytes - elapsed * limits.Bytes);
-        TransferBytes = Math.Max(0, TransferBytes - elapsed * limits.TransferBytes);
-        Seconds = Math.Max(0, Seconds - elapsed * limits.Seconds);
+        Messages = Drained(Messages, elapsed, limits.Messages);
+        Bytes = Drained(Bytes, elapsed, limits.Bytes);
+        TransferBytes = Drained(TransferBytes, elapsed, limits.TransferBytes);
+        Seconds = Drained(Seconds, elapsed, limits.Seconds);
+    }
+
+    /// <summary>One that is off starts from nothing when it is turned on, not from all that came in meanwhile.</summary>
+    private static double Drained(double used, double elapsed, double perSecond)
+    {
+        return perSecond > 0 ? Math.Max(0, used - elapsed * perSecond) : 0;
     }
 }
 
