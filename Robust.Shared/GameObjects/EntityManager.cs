@@ -282,13 +282,13 @@ namespace Robust.Shared.GameObjects
             using (_entityEventBusHistogram?.NewTimer())
             using (_prof.Group("Events"))
             {
-                EventBusInternal.ProcessEventQueue();
+                ProcessQueuedEvents();
             }
 
             using (_queuedDeletionHistogram?.NewTimer())
             using (_prof.Group("QueueDel"))
             {
-                ProcessQueueudDeletions();
+                ProcessTickDeletions();
             }
 
             using (_componentCullHistogram?.NewTimer())
@@ -308,6 +308,45 @@ namespace Robust.Shared.GameObjects
             _entityEventBusHistogram = histogram?.WithLabels("EntityEventBus");
             _queuedDeletionHistogram = histogram?.WithLabels("QueuedDeletion");
             _componentCullHistogram = histogram?.WithLabels("ComponentCull");
+        }
+
+        /// <summary>
+        /// Lupine: raises the queued events. One that throws is off the queue already, so it is logged and the rest are
+        /// raised. It used to end the tick, and on the server no player got a state.
+        /// </summary>
+        private void ProcessQueuedEvents()
+        {
+            while (true)
+            {
+                try
+                {
+                    EventBusInternal.ProcessEventQueue();
+                    return;
+                }
+                catch (Exception e)
+                {
+                    _sawmill.Log(LogLevel.Error, e, "Caught exception while raising a queued event.");
+                }
+            }
+        }
+
+        /// <summary>
+        /// Lupine: <see cref="ProcessQueueudDeletions"/>, going on with the next deletion after one that throws.
+        /// </summary>
+        private void ProcessTickDeletions()
+        {
+            while (true)
+            {
+                try
+                {
+                    ProcessQueueudDeletions();
+                    return;
+                }
+                catch (Exception e)
+                {
+                    _sawmill.Log(LogLevel.Error, e, "Caught exception while deleting a queued entity.");
+                }
+            }
         }
 
         internal void ProcessQueueudDeletions()
