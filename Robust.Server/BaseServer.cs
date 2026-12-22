@@ -208,6 +208,11 @@ namespace Robust.Server
 
             ProfileOptSetup.Setup(_config);
 
+            // Lupine: the console handler was made before the settings were read.
+            var writerThread = _config.GetCVar(CVars.LogWriterThread);
+            if (!writerThread)
+                QueuedConsoleLogHandler.ReplaceWithStock(_log.RootSawmill);
+
             //Sets up Logging
             _logHandlerFactory = logHandlerFactory;
 
@@ -228,7 +233,9 @@ namespace Robust.Server
                     fullPath = PathHelpers.ExecutableRelativeFile(fullPath);
                 }
 
-                logHandler = new FileLogHandler(fullPath);
+                logHandler = writerThread
+                    ? new QueuedFileLogHandler(LogWriteQueue.Shared, fullPath)
+                    : new FileLogHandler(fullPath);
             }
 
             _log.RootSawmill.Level = _config.GetCVar(CVars.LogLevel);
@@ -261,7 +268,8 @@ namespace Robust.Server
 
             ProgramShared.PrintRuntimeInfo(_log.RootSawmill);
 
-            SelfLog.Enable(s => { System.Console.WriteLine("SERILOG ERROR: {0}", s); });
+            // Lupine: Serilog reports a log call with the wrong number of arguments on the thread that made it.
+            SelfLog.Enable(s => { QueuedConsoleLogHandler.WriteLine($"SERILOG ERROR: {s}"); });
 
             if (!SetupLoki())
             {
@@ -575,7 +583,7 @@ namespace Robust.Server
             // If it still hasn't managed to assume it's stuck or something.
             if (!_shutdownEvent.Wait(10_000))
             {
-                System.Console.WriteLine("ProcessExited timeout (10s) has been passed; killing server.");
+                QueuedConsoleLogHandler.WriteLineUnqueued("ProcessExited timeout (10s) has been passed; killing server.");
                 // This kills the server right? Returning?
             }
         }
@@ -613,6 +621,9 @@ namespace Robust.Server
         {
             _time.InSimulation = true;
             Cleanup();
+
+            // Lupine: once the event is set, a process that was told to exit doesn't wait for anything else.
+            LogWriteQueue.Shared.Flush();
 
             _shutdownEvent.Set();
         }
