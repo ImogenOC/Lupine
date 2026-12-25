@@ -11,7 +11,7 @@ namespace Robust.Shared.Network;
 /// Wolfgate: counts what the server sends, by message, by network event, and (sampled) by component and entity
 /// prototype inside game states. Off until started; every recorder returns at once while off.
 /// </summary>
-public sealed class NetTrafficStats
+internal sealed class NetTrafficStats
 {
     /// <summary>One counter: how many and how many bytes.</summary>
     public sealed class Tally
