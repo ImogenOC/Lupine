@@ -48,9 +48,6 @@ internal sealed class ServerNetManagerHarness : IDisposable
     /// <summary>Errors and warnings the server logged.</summary>
     public readonly List<(LogLevel Level, string Message)> Log = new();
 
-    /// <summary>The loopback port the server listens on.</summary>
-    public int Port => _port;
-
     private readonly int _port;
 
     public ServerNetManagerHarness(params (string, object)[] cvars)
