@@ -372,8 +372,18 @@ internal abstract partial class SharedReplayRecordingManager : IReplayRecordingM
         WriteBytes(recState, ReplayZipFolder / FileStrings, stringData, CompressionLevel.NoCompression);
 
         // Save replicated cvars.
-        var cvars = NetConf.GetReplicatedVars(true).Select(x => x.name);
-        WriteToml(recState, cvars, ReplayZipFolder / FileCvars);
+        WriteToml(recState, GetRecordedCVars(NetConf), ReplayZipFolder / FileCvars);
+    }
+
+    /// <summary>
+    /// Lupine: the replicated settings a replay saves. An official client can't load a replay that names a setting it
+    /// doesn't have, so Lupine's own is left out.
+    /// </summary>
+    internal static IEnumerable<string> GetRecordedCVars(INetConfigurationManager config)
+    {
+        return config.GetReplicatedVars(true)
+            .Select(x => x.name)
+            .Where(name => name != CVars.LupineClientBuild.Name);
     }
 
     private void WriteFinalMetadata(RecordingState recState)

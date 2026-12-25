@@ -10,5 +10,6 @@ This *should* send a JSON response with some information about the game. This da
 
 * `name`: name of the server, string.
 * `players`: player count, integer.
+* `lupine`: on servers that run Lupine, an object with `build` (the engine build, for example `lupine-299.2.4-1`), `protocol` and `min_protocol`. Also in `/info`. The engine sets it.
 
 There's a few more there. Check the code for your content repo for specifics. If you're wondering where this HTTP server is handled, check `SS14.Server/ServerStatus/StatusHost.cs`. Just hit find usages a bit you'll find the content side.

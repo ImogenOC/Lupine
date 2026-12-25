@@ -94,6 +94,7 @@ namespace Robust.Shared.Network
                     outMsgEncReq.Write(false);
                     outMsgEncReq.WritePadBits();
                     msgEncReq.WriteToBuffer(outMsgEncReq, _serializer);
+                    LupineHandshake.Write(outMsgEncReq); // Lupine
                     peer.Peer.SendMessage(outMsgEncReq, connection, NetDeliveryMethod.ReliableOrdered);
 
                     _logger.Verbose(
@@ -314,6 +315,7 @@ namespace Robust.Shared.Network
                 }
 
                 msgResp.WriteToBuffer(msg, _serializer);
+                LupineHandshake.Write(msg); // Lupine
                 encryption?.Encrypt(msg);
                 peer.Peer.SendMessage(msg, connection, NetDeliveryMethod.ReliableOrdered);
 

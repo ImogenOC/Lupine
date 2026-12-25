@@ -2478,6 +2478,24 @@ namespace Robust.Shared
             CVarDef.Create("netres.limit", 3f, CVar.REPLICATED | CVar.SERVER);
 
         /*
+         * LUPINE
+         */
+
+        /// <summary>
+        /// Lupine: the build a client says it is, for example <c>lupine-299.2.4-1</c>. Empty for an official client, which
+        /// doesn't have this setting. Read it on the server with
+        /// <see cref="INetConfigurationManager.GetClientCVar{T}(Robust.Shared.Network.INetChannel, CVarDef{T})"/>.
+        /// </summary>
+        /// <remarks>
+        /// A claim, never proof: anyone can set it. Use it only to decide whether a client may be sent something extra, and
+        /// never for trust, bans, rewards or anything an official client would miss.
+        /// Client content must not refer to this field, because the official engine doesn't have it.
+        /// </remarks>
+        public static readonly CVarDef<string> LupineClientBuild =
+            CVarDef.Create("lupine.client_build", "", CVar.CLIENT | CVar.REPLICATED,
+                "The Lupine build this client says it is. A claim, not proof: only for deciding whether it may be sent something extra.");
+
+        /*
          * LAUNCH
          * CVars relating to how the client is launched. Primarily set from the launcher.
          */

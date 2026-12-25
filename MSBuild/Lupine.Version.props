@@ -1,0 +1,21 @@
+<Project>
+    <!--
+    Lupine's own version, next to upstream's in Robust.Engine.Version.props, which official launchers look up and which
+    stays as upstream set it. Imported by Robust.Shared only, after that file.
+    -->
+    <PropertyGroup>
+        <!-- Goes up with every published build and back to 1 on a new upstream version. -->
+        <LupineBuildNumber>1</LupineBuildNumber>
+        <!-- Goes up when a Lupine client and server need something new of each other. At most 65535. -->
+        <LupineProtocol>1</LupineProtocol>
+        <!-- The oldest protocol this build still works with on the other side. -->
+        <LupineMinProtocol>1</LupineMinProtocol>
+        <LupineBuild>lupine-$(Version)-$(LupineBuildNumber)</LupineBuild>
+    </PropertyGroup>
+    <!-- Read by Robust.Shared/LupineVersion.cs -->
+    <ItemGroup>
+        <AssemblyMetadata Include="LupineBuild" Value="$(LupineBuild)" />
+        <AssemblyMetadata Include="LupineProtocol" Value="$(LupineProtocol)" />
+        <AssemblyMetadata Include="LupineMinProtocol" Value="$(LupineMinProtocol)" />
+    </ItemGroup>
+</Project>
