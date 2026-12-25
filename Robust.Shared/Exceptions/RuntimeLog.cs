@@ -18,6 +18,9 @@ namespace Robust.Shared.Exceptions
         // Lupine: queues, so the oldest one goes when there are too many. _order has the type of each, oldest first.
         private readonly Dictionary<Type, Queue<LoggedException>> exceptions = new();
         private readonly Queue<Type> _order = new();
+
+        // Lupine: parallel jobs log here from several threads at once.
+        private readonly object _lock = new();
         private ISawmill _sawmill = default!;
 
         /// <inheritdoc />
@@ -25,18 +28,21 @@ namespace Robust.Shared.Exceptions
 
         public void LogException(Exception exception, string? catcher=null)
         {
-            if (!exceptions.TryGetValue(exception.GetType(), out var list))
+            lock (_lock)
             {
-                list = new Queue<LoggedException>();
-                exceptions[exception.GetType()] = list;
+                if (!exceptions.TryGetValue(exception.GetType(), out var list))
+                {
+                    list = new Queue<LoggedException>();
+                    exceptions[exception.GetType()] = list;
+                }
+
+                list.Enqueue(new LoggedException(exception, DateTime.Now, catcher));
+                _order.Enqueue(exception.GetType());
+                ExceptionCount++;
+
+                if (_order.Count > MaxKept)
+                    exceptions[_order.Dequeue()].Dequeue();
             }
-
-            list.Enqueue(new LoggedException(exception, DateTime.Now, catcher));
-            _order.Enqueue(exception.GetType());
-            ExceptionCount++;
-
-            if (_order.Count > MaxKept)
-                exceptions[_order.Dequeue()].Dequeue();
 
             if (catcher != null)
             {
@@ -49,6 +55,14 @@ namespace Robust.Shared.Exceptions
         }
 
         public string Display()
+        {
+            lock (_lock)
+            {
+                return DisplayLocked();
+            }
+        }
+
+        private string DisplayLocked()
         {
             var ret = new StringBuilder();
             if (ExceptionCount > MaxKept)

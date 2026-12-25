@@ -101,6 +101,34 @@ internal sealed class HandlerErrorLimitTest
         });
     }
 
+    /// <summary>Parallel jobs log exceptions from several threads at once.</summary>
+    [Test]
+    public void RuntimeLogTakesExceptionsFromSeveralThreads()
+    {
+        const int count = RuntimeLog.MaxKept * 10;
+        var logManager = new Mock<ILogManager>();
+        logManager.Setup(l => l.GetSawmill(It.IsAny<string>())).Returns(new Mock<ISawmill>().Object);
+        var deps = new DependencyCollection();
+        deps.RegisterInstance<ILogManager>(logManager.Object);
+        deps.BuildGraph();
+        var log = new RuntimeLog();
+        deps.InjectDependencies(log);
+        ((IPostInjectInit) log).PostInject();
+
+        Assert.DoesNotThrow(() => Parallel.For(0, count, i => log.LogException((i % 3) switch
+        {
+            0 => new ArgumentException("test"),
+            1 => new FormatException("test"),
+            _ => new InvalidOperationException("test"),
+        })));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(log.ExceptionCount, Is.EqualTo(count));
+            Assert.That(log.Display().Split("Message: "), Has.Length.EqualTo(RuntimeLog.MaxKept + 1));
+        });
+    }
+
     private static ServerNetManagerHarness Start(bool enforce, Action handler)
     {
         var harness = new ServerNetManagerHarness(
