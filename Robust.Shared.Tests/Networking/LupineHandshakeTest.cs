@@ -378,6 +378,8 @@ internal sealed class LupineHandshakeTest
         private readonly bool _login;
         private readonly byte[] _tail;
         private readonly NetServer _peer;
+        private NetConnection? _unanswered;
+        private long _receivedAt;
 
         /// <summary>Messages the client has sent.</summary>
         public int Messages;
@@ -400,10 +402,21 @@ internal sealed class LupineHandshakeTest
             while (_peer.ReadMessage() is { } message)
             {
                 if (message.MessageType == NetIncomingMessageType.Data && Messages++ == 0)
-                    Answer(message.SenderConnection!);
+                {
+                    _unanswered = message.SenderConnection;
+                    _receivedAt = Stopwatch.GetTimestamp();
+                }
 
                 _peer.Recycle(message);
             }
+
+            // A client whose login fails shuts its peer down at once. A debug build of Lidgren throws on its network thread
+            // if the acknowledgement of the login is still unread then, so give it time to be read first.
+            if (_unanswered == null || Stopwatch.GetElapsedTime(_receivedAt).TotalMilliseconds < 100)
+                return;
+
+            Answer(_unanswered);
+            _unanswered = null;
         }
 
         private void Answer(NetConnection connection)
