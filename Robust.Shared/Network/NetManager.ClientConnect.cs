@@ -156,6 +156,7 @@ namespace Robust.Shared.Network
                 // Need to authenticate, packet is MsgEncryptionRequest
                 var encRequest = new MsgEncryptionRequest();
                 encRequest.ReadFromBuffer(response, _serializer);
+                RequireLupine(response, connection); // Lupine: before the login token is used below.
 
                 var sharedSecret = new byte[SharedKeyLength];
                 RandomNumberGenerator.Fill(sharedSecret);
@@ -232,6 +233,7 @@ namespace Robust.Shared.Network
 
             var msgSuc = new MsgLoginSuccess();
             msgSuc.ReadFromBuffer(response, _serializer);
+            RequireLupine(response, connection, LupineHandshake.LoginSuccessPadding); // Lupine
 
             var channel = new NetChannel(this, connection, msgSuc.UserData with { HWId = [..legacyHwid] }, msgSuc.Type);
             _channels.Add(connection, channel);
@@ -239,6 +241,24 @@ namespace Robust.Shared.Network
 
             channel.Encryption = encryption;
             SetupEncryptionChannel(channel);
+        }
+
+        /// <summary>
+        /// Lupine: leaves a server that doesn't say it runs Lupine, or runs one this build doesn't work with. What the
+        /// server says is only a claim, so a server that passes isn't trusted any more than another.
+        /// </summary>
+        private void RequireLupine(NetIncomingMessage message, NetConnection connection, int padding = 0)
+        {
+            string reason;
+            if (!LupineHandshake.TryRead(message, padding, out var marker))
+                reason = LupineHandshake.NotLupine;
+            else if (!LupineVersion.IsCompatible(marker.Protocol, marker.MinProtocol))
+                reason = LupineHandshake.OtherProtocol;
+            else
+                return;
+
+            connection.Disconnect(reason);
+            throw new Exception(reason);
         }
 
         private byte[] MakeAuthHash(byte[] sharedSecret, byte[] pkBytes)

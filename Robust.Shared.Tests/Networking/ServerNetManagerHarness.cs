@@ -36,6 +36,12 @@ internal sealed class ServerNetManagerHarness : IDisposable
     /// <summary>Raised for each message the client gets.</summary>
     public event Action? Received;
 
+    /// <summary>As <see cref="Received"/>, with the message, which is only valid during the call.</summary>
+    public event Action<NetIncomingMessage>? ReceivedMessage;
+
+    /// <summary>The loopback port the server listens on.</summary>
+    public int Port => _port;
+
     /// <summary>What the server's serializer is set to.</summary>
     public SerializerFloatFlags FloatFlags;
 
@@ -179,7 +185,10 @@ internal sealed class ServerNetManagerHarness : IDisposable
         while (Client.ReadMessage() is { } message)
         {
             if (message.MessageType == NetIncomingMessageType.Data)
+            {
                 Received?.Invoke();
+                ReceivedMessage?.Invoke(message);
+            }
 
             Client.Recycle(message);
         }
@@ -205,7 +214,7 @@ internal sealed class ServerNetManagerHarness : IDisposable
         Server.Shutdown("done");
     }
 
-    private static int FreePort()
+    internal static int FreePort()
     {
         using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
         socket.Bind(new IPEndPoint(IPAddress.Loopback, 0));

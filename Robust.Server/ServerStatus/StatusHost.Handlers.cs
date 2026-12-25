@@ -60,6 +60,7 @@ namespace Robust.Server.ServerStatus
             }
 
             OnStatusRequest?.Invoke(jObject);
+            jObject["lupine"] = GetLupineInfo(); // Lupine
 
             context.AddAllowOriginAny();
             await context.RespondJsonAsync(jObject);
@@ -121,11 +122,26 @@ namespace Robust.Server.ServerStatus
             }
 
             OnInfoRequest?.Invoke(jObject);
+            jObject["lupine"] = GetLupineInfo(); // Lupine
 
             context.AddAllowOriginAny();
             await context.RespondJsonAsync(jObject);
 
             return true;
+        }
+
+        /// <summary>
+        /// Lupine: tells our launcher which client build this server needs. Set after content's changes and compiled in, so
+        /// neither content nor a setting can make it name another build.
+        /// </summary>
+        private static JsonObject GetLupineInfo()
+        {
+            return new JsonObject
+            {
+                ["build"] = LupineVersion.Build,
+                ["protocol"] = LupineVersion.Protocol,
+                ["min_protocol"] = LupineVersion.MinProtocol,
+            };
         }
 
         private JsonObject GetExternalBuildInfo()

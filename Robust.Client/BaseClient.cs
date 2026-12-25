@@ -59,6 +59,9 @@ namespace Robust.Client
                 SyncTimeBase,
                 NetMessageAccept.Handshake | NetMessageAccept.Client);
 
+            // Lupine: sent to the server along with the other replicated settings.
+            _configManager.OverrideDefault(CVars.LupineClientBuild, LupineVersion.Build);
+
             _configManager.OnValueChanged(CVars.NetTickrate, TickRateChanged, invokeImmediately: true);
             _configManager.OnValueChanged(CVars.GameTimeScale, TimeScaleChanged, invokeImmediately: true);
 
