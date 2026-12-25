@@ -9,6 +9,9 @@ namespace Robust.Shared.Physics.Systems;
 // set but stays awake, so its velocity, the Awake flag and the sleep and wake events are untouched, and unpausing puts
 // it back. Its contacts with other parked or sleeping bodies leave the contact scan meanwhile. Bodies with IgnorePaused
 // keep simulating while paused and are never parked.
+//
+// Lupine: only on the server. A client takes the pause from a game state, which raises no event when it ends, so a body
+// parked there could stay out of the awake set.
 public abstract partial class SharedPhysicsSystem
 {
     /// <summary>See <see cref="CVars.PhysicsSleepPausedBodies"/>.</summary>

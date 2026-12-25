@@ -86,6 +86,10 @@ public sealed partial class EntityLookupSystem : EntitySystem
     /// See <see cref="SetProxyMargin"/>.
     /// </summary>
     private readonly Dictionary<EntityUid, float> _proxyMargins = new();
+
+    /// <summary>Lupine: the largest margin <see cref="SetProxyMargin"/> gives, in metres.</summary>
+    internal const float MaxProxyMargin = 32f;
+
     [Dependency] private IGameTiming _timing = default!;
     [Dependency] private INetManager _netMan = default!;
     [Dependency] private SharedContainerSystem _container = default!;
@@ -146,7 +150,7 @@ public sealed partial class EntityLookupSystem : EntitySystem
         SubscribeLocalEvent<PhysicsComponent, ComponentStartup>(OnBodyStartup);
         SubscribeLocalEvent<CollisionChangeEvent>(OnPhysicsUpdate);
 
-        Subs.CVar(_cfg, CVars.PhysicsBroadphaseMargin, value => _broadphaseMargin = MathF.Max(0f, value), true);
+        Subs.ServerCVar(_cfg, CVars.PhysicsBroadphaseMargin, value => _broadphaseMargin = MathF.Max(0f, value));
         EntityManager.EntityDeleted += OnProxyMarginEntityDeleted;
     }
 
@@ -156,12 +160,13 @@ public sealed partial class EntityLookupSystem : EntitySystem
     /// inside its fat box it is neither reinserted in the tree nor re-paired, so this suits a body that moves every tick
     /// and whose own mask is empty, such as a ship shield following its hull: only other movers pair with it, and they
     /// search the tree on their own moves. Ray queries still test each proxy's exact box. Takes effect on the
-    /// entity's next move. Server-side state; the client keeps exact boxes.
+    /// entity's next move. Server-side state; the client keeps exact boxes. At most <see cref="MaxProxyMargin"/>, as a
+    /// box that covers a map pairs with everything on it.
     /// </summary>
     public void SetProxyMargin(EntityUid uid, float margin)
     {
         if (margin > 0f)
-            _proxyMargins[uid] = margin;
+            _proxyMargins[uid] = MathF.Min(margin, MaxProxyMargin);
         else
             _proxyMargins.Remove(uid);
     }

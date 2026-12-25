@@ -58,7 +58,7 @@ namespace Robust.Shared.GameObjects
         {
             base.Initialize();
 
-            Subs.CVar(_cfg, CVars.MapAnchoredSwapRemove, value => MapChunk.SwapRemoveAnchored = value, true);
+            Subs.ServerCVar(_cfg, CVars.MapAnchoredSwapRemove, value => MapChunk.SwapRemoveAnchored = value);
 
             _fixturesQuery = GetEntityQuery<FixturesComponent>();
             _mapQuery = GetEntityQuery<MapComponent>();

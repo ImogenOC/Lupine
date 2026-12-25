@@ -59,6 +59,22 @@ internal sealed class ProxyMargin_Test
         Assert.That(lookup.ProxyMarginCount, Is.EqualTo(before - 1), "a deleted entity kept its margin");
     }
 
+    [TestCase(float.PositiveInfinity, EntityLookupSystem.MaxProxyMargin)]
+    [TestCase(1e9f, EntityLookupSystem.MaxProxyMargin)]
+    [TestCase(float.NaN, 0f)]
+    public void MarginIsLimited(float margin, float expected)
+    {
+        var sim = RobustServerSimulation.NewSimulation().InitializeInstance();
+        var ent = sim.Resolve<IEntityManager>();
+        var uid = SpawnBox(ent, sim.CreateMap().Uid, Vector2.Zero, BodyType.Kinematic, 0, 1);
+
+        ent.System<EntityLookupSystem>().SetProxyMargin(uid, margin);
+        ent.System<SharedTransformSystem>().SetLocalPosition(uid, new Vector2(0.5f, 0f));
+
+        var proxy = Proxy(ent, uid);
+        Assert.That(proxy.FatAABB.Width, Is.EqualTo(proxy.AABB.Width + 2 * expected).Within(1e-3f));
+    }
+
     [Test]
     public void MoverStillCollidesInsideTheFatBox()
     {
