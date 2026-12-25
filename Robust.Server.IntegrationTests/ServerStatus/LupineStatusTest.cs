@@ -11,6 +11,7 @@ using Robust.Shared.Configuration;
 using Robust.Shared.IoC;
 using Robust.Shared.Log;
 using Robust.Shared.Network;
+using Robust.Shared.Timing;
 
 namespace Robust.UnitTesting.Server.ServerStatus;
 
@@ -43,6 +44,7 @@ internal sealed class LupineStatusTest
         var config = new ConfigurationManager();
         var deps = new DependencyCollection();
         deps.RegisterInstance<ILogManager>(logManager.Object);
+        deps.RegisterInstance<IGameTiming>(new GameTiming());
         deps.RegisterInstance<IConfigurationManager>(config);
         deps.RegisterInstance<IServerNetManager>(net.Object);
         deps.RegisterInstance<IPlayerManager>(players.Object);
@@ -64,8 +66,9 @@ internal sealed class LupineStatusTest
     [TearDown]
     public void TearDown()
     {
-        _http.Dispose();
-        _host.Dispose();
+        // Null if the set-up failed, whose own error is the one to show.
+        _http?.Dispose();
+        _host?.Dispose();
     }
 
     [Test]

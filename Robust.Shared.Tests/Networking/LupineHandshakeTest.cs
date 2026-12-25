@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Lidgren.Network;
 using Moq;
 using NUnit.Framework;
@@ -21,8 +22,8 @@ using Stopwatch = System.Diagnostics.Stopwatch;
 namespace Robust.Shared.Tests.Networking;
 
 /// <summary>
-/// Lupine: who can join whom, over loopback and with an auth server of the test's own. The official client is a bare
-/// Lidgren peer that reads and writes the login messages as upstream's NetManager does.
+/// Lupine: who can join whom, over loopback and with an auth server of the test's own. The official client is a
+/// bare Lidgren peer that reads and writes the login messages as upstream's NetManager does.
 /// </summary>
 [TestFixture, NonParallelizable]
 [TestOf(typeof(LupineHandshake))]
@@ -52,7 +53,8 @@ internal sealed class LupineHandshakeTest
     public void LupineClientJoinsWithLogin()
     {
         using var auth = new AuthServer();
-        using var server = StartServer(auth);
+        using var server = LoginServer(auth);
+        server.Server.StartServer();
         using var client = new LupineClient(auth, loggedIn: true);
 
         client.Connect(server.Port);
@@ -82,68 +84,76 @@ internal sealed class LupineHandshakeTest
     }
 
     /// <summary>
-    /// The official client reads its fields from the start of each message and never looks at the rest.
+    /// The official client's whole login, field by field as upstream's 299.2.4 reads and writes it. The message classes of
+    /// this engine aren't used, so a change to one of them fails here too.
     /// </summary>
     [Test]
     public void OfficialClientJoinsWithLogin()
     {
         using var auth = new AuthServer();
-        using var server = StartServer(auth);
+        using var server = LoginServer(auth);
         var received = 0;
         NetEncryption? encryption = null;
-        MsgLoginSuccess? success = null;
+        OfficialLoginSuccess? success = null;
 
         server.ReceivedMessage += message =>
         {
             switch (received++)
             {
                 case 0:
+                    // The encryption request.
                     Assert.That(message.ReadBoolean(), Is.False);
                     message.ReadPadBits();
-                    var request = new MsgEncryptionRequest();
-                    request.ReadFromBuffer(message, null!);
+                    var verifyToken = message.ReadBytes(message.ReadVariableInt32());
+                    var publicKey = message.ReadBytes(message.ReadVariableInt32());
+                    var wantHwid = message.ReadBoolean();
                     Assert.Multiple(() =>
                     {
-                        Assert.That(request.VerifyToken, Has.Length.EqualTo(4));
-                        Assert.That(request.PublicKey, Is.EqualTo(server.Server.CryptoPublicKey));
-                        Assert.That(request.WantHwid, Is.True);
+                        Assert.That(verifyToken, Has.Length.EqualTo(4));
+                        Assert.That(publicKey, Is.EqualTo(server.Server.CryptoPublicKey));
+                        Assert.That(wantHwid, Is.True);
                     });
+                    AssertMarkerFollows(message, 0);
 
-                    var secret = RandomNumberGenerator.GetBytes(NetManager.SharedKeyLength);
+                    var secret = RandomNumberGenerator.GetBytes(32);
                     encryption = new NetEncryption(secret, isServer: false);
+                    auth.Join(Convert.ToBase64String(SHA256.HashData([.. secret, .. publicKey])));
+
+                    var sealedData = CryptoBox.Seal([.. secret, .. verifyToken], publicKey);
                     var response = server.Client.CreateMessage();
-                    new MsgEncryptionResponse
-                    {
-                        UserId = User.UserId,
-                        SealedData = CryptoBox.Seal(secret.Concat(request.VerifyToken).ToArray(), request.PublicKey),
-                        LegacyHwid = [],
-                    }.WriteToBuffer(response, null!);
+                    response.Write(User.UserId.ToByteArray());
+                    response.WriteVariableInt32(sealedData.Length);
+                    response.Write(sealedData);
+                    response.WriteVariableInt32(0); // No legacy HWID.
                     server.Client.SendMessage(response, NetDeliveryMethod.ReliableOrdered);
                     server.Client.FlushSendQueue();
                     break;
 
                 case 1:
                     Assert.That(encryption!.TryDecrypt(message), Is.True);
-                    success = new MsgLoginSuccess();
-                    success.ReadFromBuffer(message, null!);
+                    success = ReadLoginSuccess(message);
+                    break;
+
+                case 2:
+                    // The table of message names, which is the first message after the login.
+                    Assert.That(encryption!.TryDecrypt(message), Is.True);
+                    Assert.That(message.ReadByte(), Is.Zero);
                     break;
             }
         };
 
         server.Connect();
-        var login = server.Client.CreateMessage();
-        new MsgLoginStart { UserName = "tester", CanAuth = true, NeedPubKey = true, Encrypt = true }
-            .WriteToBuffer(login, null!);
-        server.Client.SendMessage(login, NetDeliveryMethod.ReliableOrdered);
-        PumpUntil(server, null, () => server.Connected.Count == 1 && success != null, "the official client never joined");
+        SendOfficialLogin(server, canAuth: true);
+        PumpUntil(server, null, () => server.Connected.Count == 1 && received >= 3, "the official client never joined");
+        server.PumpFor(TimeSpan.FromSeconds(0.2));
 
         Assert.Multiple(() =>
         {
-            Assert.That(success!.UserData.UserId, Is.EqualTo(User));
-            Assert.That(success.UserData.UserName, Is.EqualTo("tester"));
-            Assert.That(success.UserData.PatronTier, Is.Null);
-            Assert.That(success.Type, Is.EqualTo(LoginType.LoggedIn));
+            Assert.That(success, Is.EqualTo(new OfficialLoginSuccess("tester", User.UserId, "", (byte) LoginType.LoggedIn)));
+            Assert.That(server.Connected[0].UserId, Is.EqualTo(User));
+            Assert.That(auth.Joins, Is.EqualTo(1));
             Assert.That(server.Disconnected, Is.Empty);
+            Assert.That(server.Client.ConnectionStatus, Is.EqualTo(NetConnectionStatus.Connected));
         });
     }
 
@@ -151,7 +161,7 @@ internal sealed class LupineHandshakeTest
     public void OfficialClientJoinsWithoutLogin()
     {
         using var server = new ServerNetManagerHarness();
-        MsgLoginSuccess? success = null;
+        OfficialLoginSuccess? success = null;
         server.ReceivedMessage += message =>
         {
             if (success != null)
@@ -159,17 +169,55 @@ internal sealed class LupineHandshakeTest
 
             Assert.That(message.ReadBoolean(), Is.True);
             message.ReadPadBits();
-            success = new MsgLoginSuccess();
-            success.ReadFromBuffer(message, null!);
+            success = ReadLoginSuccess(message);
         };
 
-        server.ConnectAndLogin();
-        PumpUntil(server, null, () => success != null, "the official client never got its answer");
+        server.Connect();
+        SendOfficialLogin(server, canAuth: false);
+        PumpUntil(server, null, () => server.Connected.Count == 1 && success != null, "the official client never joined");
+        server.PumpFor(TimeSpan.FromSeconds(0.2));
 
-        Assert.That(success!.UserData.UserName, Is.EqualTo("tester"));
-        Assert.That(success.Type, Is.EqualTo(LoginType.Guest));
+        Assert.Multiple(() =>
+        {
+            Assert.That(success, Is.EqualTo(new OfficialLoginSuccess(
+                "tester", server.Connected[0].UserId.UserId, "", (byte) LoginType.Guest)));
+            Assert.That(server.Disconnected, Is.Empty);
+            Assert.That(server.Client.ConnectionStatus, Is.EqualTo(NetConnectionStatus.Connected));
+        });
     }
 
+    private sealed record OfficialLoginSuccess(string UserName, Guid UserId, string PatronTier, byte Type);
+
+    private static void SendOfficialLogin(ServerNetManagerHarness server, bool canAuth)
+    {
+        var login = server.Client.CreateMessage();
+        login.Write("tester");
+        login.Write(canAuth);
+        login.Write(true); // Needs the public key.
+        login.Write(true); // Wants encryption.
+        server.Client.SendMessage(login, NetDeliveryMethod.ReliableOrdered);
+        server.Client.FlushSendQueue();
+    }
+
+    private static OfficialLoginSuccess ReadLoginSuccess(NetIncomingMessage message)
+    {
+        var success = new OfficialLoginSuccess(
+            message.ReadString(),
+            new Guid(message.ReadBytes(16)),
+            message.ReadString(),
+            message.ReadByte());
+        AssertMarkerFollows(message, 100);
+        return success;
+    }
+
+    /// <summary>
+    /// The official client doesn't look here. Without this the test would also pass if the server sent no marker.
+    /// </summary>
+    private static void AssertMarkerFollows(NetIncomingMessage message, int padding)
+    {
+        Assert.That(LupineHandshake.TryRead(message, padding, out var marker), Is.True);
+        Assert.That(marker.Build, Is.EqualTo(LupineVersion.Build));
+    }
     /// <summary>What a client puts behind its own login message doesn't matter to the server.</summary>
     [Test]
     public void ServerIgnoresGarbageBehindTheLogin()
@@ -229,13 +277,12 @@ internal sealed class LupineHandshakeTest
         });
     }
 
-    private static ServerNetManagerHarness StartServer(AuthServer auth)
+    /// <summary>A server that asks the test's auth server about every login. Not started yet.</summary>
+    private static ServerNetManagerHarness LoginServer(AuthServer auth)
     {
-        var harness = new ServerNetManagerHarness(
+        return new ServerNetManagerHarness(
             (CVars.AuthMode.Name, (int) AuthMode.Required),
             (CVars.AuthServer.Name, auth.Url));
-        harness.Server.StartServer();
-        return harness;
     }
 
     private void PumpUntil(
@@ -407,11 +454,15 @@ internal sealed class LupineHandshakeTest
         }
     }
 
-    /// <summary>Accepts every login and counts them.</summary>
+    /// <summary>
+    /// Accepts the login token of any client and counts how often one is used. A server is only told that a player has
+    /// joined if it asks for the hash the client registered, as with the real one.
+    /// </summary>
     private sealed class AuthServer : IDisposable
     {
         private readonly HttpListener _listener = new();
         private int _joins;
+        private volatile string? _hash;
 
         public string Url { get; }
 
@@ -424,6 +475,16 @@ internal sealed class LupineHandshakeTest
             _listener.Prefixes.Add(Url);
             _listener.Start();
             Task.Run(Listen);
+        }
+
+        /// <summary>Registers a hash as the official client does.</summary>
+        public void Join(string hash)
+        {
+            using var http = new HttpClient();
+            using var request = new HttpRequestMessage(HttpMethod.Post, Url + "api/session/join");
+            request.Content = new StringContent($$"""{"hash":"{{hash}}"}""", Encoding.UTF8, "application/json");
+            using var response = http.Send(request);
+            response.EnsureSuccessStatusCode();
         }
 
         private async Task Listen()
@@ -442,15 +503,20 @@ internal sealed class LupineHandshakeTest
 
                 if (context.Request.Url!.AbsolutePath == "/api/session/join")
                 {
+                    var body = await JsonDocument.ParseAsync(context.Request.InputStream);
+                    _hash = body.RootElement.GetProperty("hash").GetString();
                     Interlocked.Increment(ref _joins);
                 }
                 else
                 {
+                    // The server asks with the URL-safe alphabet.
+                    var asked = context.Request.QueryString["hash"]?.Replace('-', '+').Replace('_', '/').TrimEnd('=');
+                    var valid = asked != null && asked == _hash?.TrimEnd('=') ? "true" : "false";
                     context.Response.ContentType = "application/json";
                     context.Response.OutputStream.Write(Encoding.UTF8.GetBytes(
                         $$"""
                         {
-                            "isValid": true,
+                            "isValid": {{valid}},
                             "userData": { "userName": "tester", "userId": "{{User.UserId}}", "createdTime": "2020-01-01T00:00:00Z" },
                             "connectionData": { "hwids": [], "trust": 0.5 }
                         }
