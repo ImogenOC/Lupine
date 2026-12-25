@@ -97,8 +97,11 @@ public sealed partial class NetManager
     /// <returns>Whether the packet can be recycled.</returns>
     private bool DispatchWithinBudget(NetIncomingMessage msg, byte preDecrypt)
     {
+        if (!IsServer)
+            return DispatchFromServer(msg, preDecrypt);
+
         // No channel until the login is through, which only ever takes the two packets it waits for.
-        if (!IsServer || msg.SenderConnection == null || !_channels.TryGetValue(msg.SenderConnection, out var channel))
+        if (msg.SenderConnection == null || !_channels.TryGetValue(msg.SenderConnection, out var channel))
             return DispatchNetMessage(msg, preDecrypt);
 
         if (channel.Refused)
@@ -121,6 +124,20 @@ public sealed partial class NetManager
         return recycle;
     }
 
+    /// <summary>On a client: a throw doesn't lose the other packets of the batch, and nothing is counted.</summary>
+    private bool DispatchFromServer(NetIncomingMessage msg, byte preDecrypt)
+    {
+        try
+        {
+            return DispatchNetMessage(msg, preDecrypt);
+        }
+        catch (Exception e)
+        {
+            _logger.Error($"{msg.SenderConnection?.RemoteEndPoint}: exception while handling a packet:\n{e}");
+            return true;
+        }
+    }
+
     /// <summary>As <see cref="DispatchWithinBudget"/>, a throw here doesn't lose the other packets of the batch.</summary>
     private void HandleStatusChangedCaught(NetPeerData peer, NetIncomingMessage msg)
     {
@@ -128,7 +145,7 @@ public sealed partial class NetManager
         {
             HandleStatusChanged(peer, msg);
         }
-        catch (Exception e) when (IsServer)
+        catch (Exception e)
         {
             _logger.Error($"{msg.SenderConnection?.RemoteEndPoint}: exception while handling a status change:\n{e}");
         }
