@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.WebSockets;
 using System.Threading;
 using System.Threading.Tasks;
+using Lidgren.Network;
 using Microsoft.Extensions.Primitives;
 using Moq;
 using NUnit.Framework;
@@ -238,39 +240,165 @@ public sealed class TransferFallbackTest
     {
         Setup(http: true, remember: true);
         var user = new NetUserId(Guid.NewGuid());
-        var channel = NewChannel(user);
         var moved = new List<INetChannel>();
         _manager.MovedToGameConnection += moved.Add;
-        var start = new TransferStartInfo { MessageKey = "test" };
-
-        var handshake = _manager.ServerHandshake(channel.Object);
-        await ConnectSocket(user);
-        await handshake.WaitAsync(TimeSpan.FromSeconds(5));
-        channel.SetupGet(c => c.IsHandshakeComplete).Returns(true);
-
-        Ack(channel.Object);
+        var channel = await StartMove(user);
         Assert.Multiple(() =>
         {
             Assert.That(Inits(), Has.Count.EqualTo(2));
             Assert.That(Inits().Last().HttpInfo, Is.Null, "the answer must not offer a socket");
             Assert.That(_manager.GetMode(user), Is.EqualTo(TransferChannelMode.WebSocketFailed));
             Assert.That(moved, Is.Empty, "the client hasn't acknowledged the move yet");
-            Assert.Throws<InvalidOperationException>(() => _manager.StartTransfer(channel.Object, start));
         });
 
         Ack(channel.Object);
-        for (var i = 0; i < 100 && moved.Count == 0; i++)
+        Assert.That(moved, Is.EqualTo(new[] { channel.Object }));
+
+        // Asking again and again does nothing.
+        for (var i = 0; i < 10; i++)
         {
-            await Task.Delay(20);
+            Ack(channel.Object);
         }
 
-        Assert.That(moved, Is.EqualTo(new[] { channel.Object }));
+        Assert.Multiple(() =>
+        {
+            Assert.That(moved, Has.Count.EqualTo(1));
+            Assert.That(Inits(), Has.Count.EqualTo(2));
+        });
         channel.Verify(c => c.Disconnect(It.IsAny<string>()), Times.Never);
 
         // Remembered, as after a disconnect.
         _net.Raise(n => n.Disconnect += null, new NetDisconnectedArgs(channel.Object, "Disconnected: quit"));
         _ = _manager.ServerHandshake(channel.Object);
         Assert.That(Inits().Last().HttpInfo, Is.Null);
+    }
+
+    /// <summary>Lupine: a transfer started during the move is sent once the client is ready, and not before.</summary>
+    [Test]
+    public async Task TransferDuringTheMoveIsHeldBack()
+    {
+        Setup(http: true, remember: true);
+        var channel = await StartMove(new NetUserId(Guid.NewGuid()));
+
+        var sent = Send(_manager.StartTransfer(channel.Object, Start));
+        await Task.Delay(100);
+        Assert.That(sent.IsCompleted, Is.False);
+        channel.Verify(c => c.SendMessage(It.IsAny<NetMessage>()), Times.Never);
+
+        Ack(channel.Object);
+        await sent.WaitAsync(TimeSpan.FromSeconds(5));
+        channel.Verify(c => c.SendMessage(It.IsAny<MsgTransferData>()), Times.AtLeastOnce);
+    }
+
+    /// <summary>Lupine: a synchronous write must not wait for a move that only its own thread can finish.</summary>
+    [Test]
+    public async Task SynchronousTransferDuringTheMoveIsDropped()
+    {
+        Setup(http: true, remember: true);
+        var channel = await StartMove(new NetUserId(Guid.NewGuid()));
+
+        await Task.Run(() =>
+        {
+            using var stream = _manager.StartTransfer(channel.Object, Start);
+            stream.Write(new byte[100_000]);
+        }).WaitAsync(TimeSpan.FromSeconds(5));
+
+        Ack(channel.Object);
+        channel.Verify(c => c.SendMessage(It.IsAny<NetMessage>()), Times.Never);
+    }
+
+    /// <summary>Lupine: only so many transfers wait for one player, and starting more doesn't throw.</summary>
+    [Test]
+    public async Task TransfersDuringTheMoveAreLimited()
+    {
+        Setup(http: true, remember: true);
+        var channel = await StartMove(new NetUserId(Guid.NewGuid()));
+
+        for (var i = 0; i < ServerTransferManager.MaxHeldTransfers; i++)
+        {
+            Assert.That(_manager.StartTransfer(channel.Object, Start), Is.TypeOf<HeldTransferStream>());
+        }
+
+        Assert.That(_manager.StartTransfer(channel.Object, Start), Is.SameAs(Stream.Null));
+    }
+
+    /// <summary>Lupine: a client that never acknowledges its move is disconnected, once, and what waited for it fails.</summary>
+    [Test]
+    public async Task ClientThatNeverAcknowledgesTheMoveIsDisconnected()
+    {
+        Setup(http: true, remember: true);
+        _manager.MoveTimeout = TimeSpan.FromMilliseconds(200);
+        var channel = await StartMove(new NetUserId(Guid.NewGuid()));
+        var disconnects = 0;
+        channel.Setup(c => c.Disconnect(It.IsAny<string>())).Callback(() => disconnects++);
+        var sent = Send(_manager.StartTransfer(channel.Object, Start));
+
+        _manager.FrameUpdate();
+        Assert.That(disconnects, Is.Zero, "it had no time to answer");
+
+        for (var i = 0; i < 250 && disconnects == 0; i++)
+        {
+            await Task.Delay(20);
+            _manager.FrameUpdate();
+        }
+
+        _manager.FrameUpdate();
+        Assert.That(disconnects, Is.EqualTo(1));
+        Assert.DoesNotThrow(() => _manager.StartTransfer(channel.Object, Start));
+
+        _net.Raise(n => n.Disconnect += null, new NetDisconnectedArgs(channel.Object, "Disconnected: too slow"));
+        Assert.ThrowsAsync<IOException>(async () => await sent.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    /// <summary>Lupine: a client that leaves during its move leaves nothing behind.</summary>
+    [Test]
+    public async Task LeavingDuringTheMove()
+    {
+        Setup(http: true, remember: true);
+        _manager.MoveTimeout = TimeSpan.FromMilliseconds(50);
+        var user = new NetUserId(Guid.NewGuid());
+        var moved = 0;
+        _manager.MovedToGameConnection += _ => moved++;
+        var channel = await StartMove(user);
+        var sent = Send(_manager.StartTransfer(channel.Object, Start));
+
+        _net.Raise(n => n.Disconnect += null, new NetDisconnectedArgs(channel.Object, "Disconnected: quit"));
+        Assert.ThrowsAsync<IOException>(async () => await sent.WaitAsync(TimeSpan.FromSeconds(5)));
+
+        await Task.Delay(100);
+        _manager.FrameUpdate();
+        channel.Verify(c => c.Disconnect(It.IsAny<string>()), Times.Never);
+        channel.Verify(c => c.SendMessage(It.IsAny<NetMessage>()), Times.Never);
+
+        // The next join is an ordinary one on the game connection.
+        var next = _manager.ServerHandshake(channel.Object);
+        Ack(channel.Object);
+        await next.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.That(moved, Is.Zero);
+    }
+
+    private static readonly TransferStartInfo Start = new() { MessageKey = "test" };
+
+    private static async Task Send(Stream stream)
+    {
+        await using (stream)
+        {
+            await stream.WriteAsync(new byte[1000]);
+        }
+    }
+
+    /// <summary>Joins a client over the socket and has it ask for the game connection.</summary>
+    private async Task<Mock<INetChannel>> StartMove(NetUserId user)
+    {
+        var channel = NewChannel(user);
+        channel.Setup(c => c.CanSendImmediately(It.IsAny<NetDeliveryMethod>(), It.IsAny<int>())).Returns(true);
+        var handshake = _manager.ServerHandshake(channel.Object);
+        await ConnectSocket(user);
+        await handshake.WaitAsync(TimeSpan.FromSeconds(5));
+        channel.SetupGet(c => c.IsHandshakeComplete).Returns(true);
+
+        Ack(channel.Object);
+        return channel;
     }
 
     /// <summary>Lupine: an ack nobody asked for still disconnects a client that isn't in yet.</summary>
