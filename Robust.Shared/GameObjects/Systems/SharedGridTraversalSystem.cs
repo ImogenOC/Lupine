@@ -39,7 +39,7 @@ public sealed partial class SharedGridTraversalSystem : EntitySystem
         base.Initialize();
         SubscribeLocalEvent<TransformStartupEvent>(OnStartup);
         _gridQuery = GetEntityQuery<MapGridComponent>();
-        Subs.CVar(_cfg, CVars.PhysicsTraversalTileFastPath, value => _tileFastPath = value, true);
+        Subs.ServerCVar(_cfg, CVars.PhysicsTraversalTileFastPath, value => _tileFastPath = value);
     }
 
     private void OnStartup(ref TransformStartupEvent ev)

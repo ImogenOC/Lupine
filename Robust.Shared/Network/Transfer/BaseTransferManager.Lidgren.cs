@@ -14,7 +14,7 @@ internal abstract partial class BaseTransferManager
     private readonly Dictionary<INetChannel, TaskCompletionSource> _waitingSendChannels = [];
     private ValueList<(INetChannel, TaskCompletionSource)> _sendChannelQueue;
 
-    public void FrameUpdate()
+    public virtual void FrameUpdate()
     {
         lock (_waitingSendChannelLock)
         {

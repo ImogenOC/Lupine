@@ -1080,6 +1080,10 @@ namespace Robust.Shared.Network
 
             Array.Clear(_preDecrypted, 0, _incoming.Count);
 
+            // Lupine: a client doesn't have the settings.
+            if (!IsServer)
+                return;
+
             var minimum = Math.Max(1, _config.GetCVar(CVars.NetParallelDecryptMin));
             if (_incoming.Count < minimum || !_config.GetCVar(CVars.NetParallelDecrypt))
                 return;

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Threading.Tasks;
@@ -66,20 +67,114 @@ internal sealed class ServerTransferManager : BaseTransferManager, ITransferMana
 
     private void RxTransferAckInit(MsgTransferAckInit message)
     {
-        if (!_onlinePlayers.TryGetValue(message.MsgChannel.UserId, out var player)
-            || player.Impl is not TransferImplLidgren lidgren)
+        _onlinePlayers.TryGetValue(message.MsgChannel.UserId, out var player);
+
+        // Lupine: a Lupine client that lost its socket asks for the game connection. An official one only ever answers.
+        if (player?.Impl is ServerTransferImplWebSocket { WebSocket: not null } socket
+            && message.MsgChannel.IsHandshakeComplete)
+        {
+            MoveToGameConnection(message.MsgChannel, player, socket);
+            return;
+        }
+
+        if (player?.Impl is not TransferImplLidgren lidgren)
         {
             message.MsgChannel.Disconnect("Not lidgren");
             return;
         }
 
         lidgren.ReceiveInitAck();
+
+        if (EndMove(player, true)) // Lupine
+            MovedToGameConnection?.Invoke(message.MsgChannel);
+    }
+
+    /// <inheritdoc />
+    public event Action<INetChannel>? MovedToGameConnection;
+
+    /// <summary>Lupine: transfers that wait for one player's move. Any more are dropped.</summary>
+    internal const int MaxHeldTransfers = 32;
+
+    /// <summary>Lupine: how long a client may take to acknowledge its move before it is disconnected.</summary>
+    internal TimeSpan MoveTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>Lupine: the players being moved to the game connection.</summary>
+    private readonly List<(INetChannel Channel, Player Player)> _moving = new();
+
+    /// <summary>
+    /// Lupine: replaces the lost socket of a player in the game. Nothing is sent to them until their client has
+    /// acknowledged the change, as it would refuse data before that. Happens at most once in a connection, as there is no
+    /// way back to a socket.
+    /// </summary>
+    private void MoveToGameConnection(INetChannel channel, Player player, ServerTransferImplWebSocket socket)
+    {
+        Sawmill.Info($"{channel}: lost the transfer socket, moving to the game connection");
+        MarkHttpFailed(channel);
+
+        var lidgren = NewLidgren(channel);
+        player.Move = new Move();
+        player.Impl = lidgren;
+        player.Mode = TransferChannelMode.WebSocketFailed;
+        _moving.Add((channel, player));
+
+        // The task is for the join handshake. Here the ack is handled when it comes, so nothing waits if it doesn't.
+        _ = lidgren.ServerInit();
+        socket.Dispose();
+    }
+
+    /// <summary>Lupine: ends a move and lets the transfers that waited for it go on or fail.</summary>
+    /// <returns>Whether there was one.</returns>
+    private bool EndMove(Player player, bool worked)
+    {
+        if (player.Move is not { } move)
+            return false;
+
+        player.Move = null;
+        _moving.RemoveAll(entry => entry.Player == player);
+        move.Done.TrySetResult(worked);
+        return true;
+    }
+
+    /// <inheritdoc />
+    public override void FrameUpdate()
+    {
+        base.FrameUpdate();
+
+        // Lupine: disconnect clients that don't acknowledge their move.
+        for (var i = _moving.Count - 1; i >= 0; i--)
+        {
+            var (channel, player) = _moving[i];
+            var move = player.Move!;
+            var elapsed = move.SinceCheck.Elapsed;
+            move.SinceCheck.Restart();
+
+            // The ack can't be read while the server stands still, so a long stop counts as a second.
+            move.Waited += elapsed < TimeSpan.FromSeconds(1) ? elapsed : TimeSpan.FromSeconds(1);
+            if (move.Waited < MoveTimeout)
+                continue;
+
+            // The move itself ends when the disconnect comes through.
+            _moving.RemoveAt(i);
+            Sawmill.Warning($"{channel}: didn't acknowledge the move to the game connection, disconnecting");
+            channel.Disconnect("Your game did not answer the server in time. Please reconnect.");
+        }
     }
 
     public Stream StartTransfer(INetChannel channel, TransferStartInfo startInfo)
     {
         if (!_onlinePlayers.TryGetValue(channel.UserId, out var player))
             throw new InvalidOperationException("Player is not connected yet!");
+
+        // Lupine: hold it back until the move is over. Never throws, so a caller sending to everyone goes on.
+        if (player.Move is { } move)
+        {
+            if (move.Held >= MaxHeldTransfers)
+                return Stream.Null;
+
+            move.Held++;
+            var impl = player.Impl;
+            return new HeldTransferStream(move.Done.Task, () => impl.StartTransfer(startInfo));
+        }
 
         return player.Impl.StartTransfer(startInfo);
     }
@@ -278,6 +373,8 @@ internal sealed class ServerTransferManager : BaseTransferManager, ITransferMana
             MarkHttpFailed(e.Channel);
         }
 
+        EndMove(player, false); // Lupine
+
         Sawmill.Debug("Cleaning up connection for channel {Player} that disconnected", e.Channel);
         player.Impl.Dispose();
     }
@@ -288,5 +385,18 @@ internal sealed class ServerTransferManager : BaseTransferManager, ITransferMana
 
         /// <summary>Wolfgate: which channel this player's transfers use; see <see cref="IServerTransferStatus"/>.</summary>
         public TransferChannelMode Mode;
+
+        /// <summary>Lupine: set until the client has acknowledged the move to the game connection.</summary>
+        public Move? Move;
+    }
+
+    /// <summary>Lupine: a player's move to the game connection that isn't over yet.</summary>
+    private sealed class Move
+    {
+        // Asynchronous, so that what waited for it doesn't run inside the message handler.
+        public readonly TaskCompletionSource<bool> Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly Stopwatch SinceCheck = Stopwatch.StartNew();
+        public TimeSpan Waited;
+        public int Held;
     }
 }

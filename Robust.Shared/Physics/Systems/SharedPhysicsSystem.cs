@@ -116,9 +116,12 @@ namespace Robust.Shared.Physics.Systems
             InitializeIsland();
             InitializeContacts();
 
-            Subs.CVar(_cfg, CVars.PhysicsSleepPausedBodies, value => _sleepPausedBodies = value, true);
-            Subs.CVar(_cfg, CVars.PhysicsPreciseRootPositions, OnPreciseRootPositionsChange, true);
-            Subs.CVar(_cfg, CVars.PhysicsPreciseContacts, value => _preciseContacts = value, true);
+            // Lupine: never on a client, which doesn't have this setting; see SharedPhysicsSystem.Pause.cs.
+            if (_cfg.IsCVarRegistered(CVars.PhysicsSleepPausedBodies.Name))
+                Subs.CVar(_cfg, CVars.PhysicsSleepPausedBodies, value => _sleepPausedBodies = value, true);
+
+            Subs.ServerCVar(_cfg, CVars.PhysicsPreciseRootPositions, OnPreciseRootPositionsChange);
+            Subs.ServerCVar(_cfg, CVars.PhysicsPreciseContacts, value => _preciseContacts = value);
             Subs.CVar(_cfg, CVars.AutoClearForces, OnAutoClearChange, true);
             Subs.CVar(_cfg, CVars.NetTickrate, UpdateSubsteps, true);
             Subs.CVar(_cfg, CVars.TargetMinimumTickrate, UpdateSubsteps, true);

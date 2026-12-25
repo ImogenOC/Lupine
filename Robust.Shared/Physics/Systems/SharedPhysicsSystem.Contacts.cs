@@ -248,7 +248,7 @@ public abstract partial class SharedPhysicsSystem
 
         InitializePool();
         EntityManager.EntityQueueDeleted += OnContactEntityQueueDel;
-        Subs.CVar(_cfg, CVars.PhysicsAwakeContacts, SetParkSleepingContacts, true);
+        Subs.ServerCVar(_cfg, CVars.PhysicsAwakeContacts, SetParkSleepingContacts);
     }
 
     private void ShutdownContacts()

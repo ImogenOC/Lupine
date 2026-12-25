@@ -1783,11 +1783,15 @@ namespace Robust.Shared
         /// Margin in metres added around a fixture's box in the broadphase tree. A body is only reinserted and
         /// re-paired once its exact box leaves the fat one, instead of on every move. 0 (the default) keeps exact
         /// boxes: with 0.1 the swept ship-round test detonates behind the wall it should stop at, cause not yet
-        /// found, so it is opt-in for a test server. Read by shared code, so registered on both sides but not
-        /// replicated: a stock client never learns of it.
+        /// found, so it is opt-in for a test server.
         /// </summary>
+        /// <remarks>
+        /// Lupine: this and the settings below that shared code reads exist only on the server. A client uses their
+        /// defaults, so none of them ends up in a player's config. They aren't replicated either: an official client
+        /// can't play back a replay that names a setting it doesn't have, its own recordings included.
+        /// </remarks>
         public static readonly CVarDef<float> PhysicsBroadphaseMargin =
-            CVarDef.Create("physics.broadphase_margin", 0f, CVar.ARCHIVE);
+            CVarDef.Create("physics.broadphase_margin", 0f, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
         /// Whether a body standing on a non-empty tile of its own grid skips the map-wide grid lookup on each move.
@@ -1795,14 +1799,14 @@ namespace Robust.Shared
         /// default because content's gravity test encodes the lookup's choice; opt-in for a test server.
         /// </summary>
         public static readonly CVarDef<bool> PhysicsTraversalTileFastPath =
-            CVarDef.Create("physics.traversal_tile_fast_path", false, CVar.ARCHIVE);
+            CVarDef.Create("physics.traversal_tile_fast_path", false, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
         /// Whether the contact scan sets aside contacts whose bodies are both asleep (or asleep against static) until
         /// one wakes, instead of visiting them every step. Same results either way; off is the upstream scan.
         /// </summary>
         public static readonly CVarDef<bool> PhysicsAwakeContacts =
-            CVarDef.Create("physics.awake_contacts", true, CVar.ARCHIVE);
+            CVarDef.Create("physics.awake_contacts", true, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
         /// Lupine: seconds between samples of broadphase tree quality (robust_physics_tree_*). Each sample walks every
@@ -1815,10 +1819,11 @@ namespace Robust.Shared
         /// <summary>
         /// Whether pausing an entity parks its awake body outside the solver's awake set and the contact scan until it
         /// is unpaused, so paused bodies cost nothing in the solver loops. The body stays awake with its velocity;
-        /// IgnorePaused bodies are never parked. The name predates parking.
+        /// IgnorePaused bodies are never parked. The name predates parking. Never done on a client, which isn't told by an
+        /// event when a game state unpauses an entity.
         /// </summary>
         public static readonly CVarDef<bool> PhysicsSleepPausedBodies =
-            CVarDef.Create("physics.sleep_paused_bodies", true, CVar.ARCHIVE);
+            CVarDef.Create("physics.sleep_paused_bodies", true, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
         /// Whether a body parented directly to a map (a grid, or anything loose in space) keeps the position the
@@ -1827,7 +1832,7 @@ namespace Robust.Shared
         /// rounded apart. The networked position is still the float.
         /// </summary>
         public static readonly CVarDef<bool> PhysicsPreciseRootPositions =
-            CVarDef.Create("physics.precise_root_positions", true, CVar.ARCHIVE);
+            CVarDef.Create("physics.precise_root_positions", true, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
         /// Whether contact manifolds more than 16 km from the map origin are built around the first body, with the
@@ -1836,14 +1841,14 @@ namespace Robust.Shared
         /// far ship is nudged every tick. Contacts nearer the origin are unchanged.
         /// </summary>
         public static readonly CVarDef<bool> PhysicsPreciseContacts =
-            CVarDef.Create("physics.precise_contacts", true, CVar.ARCHIVE);
+            CVarDef.Create("physics.precise_contacts", true, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
         /// Whether removing an anchored entity from a tile swaps the last entry into its place instead of shifting the
         /// list. Changes the order anchored entities are enumerated in on that tile.
         /// </summary>
         public static readonly CVarDef<bool> MapAnchoredSwapRemove =
-            CVarDef.Create("map.anchored_swap_remove", true, CVar.ARCHIVE);
+            CVarDef.Create("map.anchored_swap_remove", true, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
         /// Whether the server compiles the serializer's write delegates for every component type on a worker thread at
@@ -1860,19 +1865,19 @@ namespace Robust.Shared
         /// behind it. Measured: 4 to 9 ms of game-thread time per batch, against 0.1 to 0.8 ms decrypting serially.
         /// </summary>
         public static readonly CVarDef<bool> NetParallelDecrypt =
-            CVarDef.Create("net.parallel_decrypt", false, CVar.ARCHIVE);
+            CVarDef.Create("net.parallel_decrypt", false, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
         /// Encrypted packets a batch needs before it is decrypted in parallel; smaller batches stay on the main thread.
         /// </summary>
         public static readonly CVarDef<int> NetParallelDecryptMin =
-            CVarDef.Create("net.parallel_decrypt_min", 16, CVar.ARCHIVE);
+            CVarDef.Create("net.parallel_decrypt_min", 16, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
         /// Whether a message sent to many clients is serialised once and copied, instead of once per client.
         /// </summary>
         public static readonly CVarDef<bool> NetBroadcastSerializeOnce =
-            CVarDef.Create("net.broadcast_serialize_once", true, CVar.ARCHIVE);
+            CVarDef.Create("net.broadcast_serialize_once", true, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
         /// How much to enlarge grids when determining their fixture bounds.

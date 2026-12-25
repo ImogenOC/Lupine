@@ -15,7 +15,17 @@ internal sealed class ClientTransferManager : BaseTransferManager, ITransferMana
 {
     private readonly IClientNetManager _netManager;
     private readonly IConfigurationManager _cfg;
+    private readonly ITaskManager _taskManager; // Lupine
     private BaseTransferImpl? _transferImpl;
+
+    /// <summary>
+    /// Lupine: whether the server has let us in, which it does once we have the files it sends first. Read from the
+    /// socket's threads.
+    /// </summary>
+    private volatile bool _joined;
+
+    /// <summary>Lupine: we asked the server to go on over the game connection and it hasn't answered yet.</summary>
+    private bool _switching;
 
     public event Action? ClientHandshakeComplete;
 
@@ -28,6 +38,7 @@ internal sealed class ClientTransferManager : BaseTransferManager, ITransferMana
     {
         _netManager = netManager;
         _cfg = cfg;
+        _taskManager = taskManager;
     }
 
     public Stream StartTransfer(INetChannel channel, TransferStartInfo startInfo)
@@ -53,10 +64,62 @@ internal sealed class ClientTransferManager : BaseTransferManager, ITransferMana
     {
         _transferImpl?.Dispose();
         _transferImpl = null;
+        _joined = false; // Lupine
+        _switching = false;
+    }
+
+    /// <summary>Lupine: from here on, losing the transfer socket no longer ends the connection.</summary>
+    internal void SetJoined()
+    {
+        _joined = true;
+    }
+
+    /// <summary>
+    /// Lupine: runs on the socket's threads. Until we are in, disconnect as the official client does: the server would
+    /// wait for files that can't arrive, and the reason makes the next join use the game connection. Afterwards stay, and
+    /// ask the server to send files over the game connection.
+    /// </summary>
+    internal override void TransferSocketLost(INetChannel channel)
+    {
+        if (!_joined)
+        {
+            channel.Disconnect("Error in transfer socket");
+            return;
+        }
+
+        _taskManager.RunOnMainThread(() => RequestGameConnection(channel));
+    }
+
+    private void RequestGameConnection(INetChannel channel)
+    {
+        // Reading and sending can both report the loss, and we may have left or joined again since.
+        if (_switching
+            || _transferImpl is not ClientTransferImplWebSocket
+            || channel != _netManager.ServerChannel
+            || !channel.IsConnected)
+        {
+            return;
+        }
+
+        _switching = true;
+
+        // Only a client that lost its socket sends this without being asked. The answer is an init without a socket.
+        _netManager.ClientSendMessage(new MsgTransferAckInit());
     }
 
     private async void RxTransferInit(MsgTransferInit message)
     {
+        // Lupine: the answer to RequestGameConnection. The join handshake is long over and must not complete twice.
+        if (_switching && message.HttpInfo == null)
+        {
+            _switching = false;
+            _transferImpl?.Dispose();
+            _transferImpl = new TransferImplLidgren(Sawmill, message.MsgChannel, this, _netManager);
+            await _transferImpl.ClientInit(default);
+            Sawmill.Info("File transfers go over the game connection from now on.");
+            return;
+        }
+
         BaseTransferImpl impl;
         if (message.HttpInfo is { } httpInfo)
         {
