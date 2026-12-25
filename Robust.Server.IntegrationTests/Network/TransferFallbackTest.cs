@@ -2,7 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
+using System.Net.WebSockets;
+using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Primitives;
 using Moq;
 using NUnit.Framework;
 using Robust.Server.Network.Transfer;
@@ -13,6 +16,7 @@ using Robust.Shared.Configuration;
 using Robust.Shared.Log;
 using Robust.Shared.Network;
 using Robust.Shared.Network.Messages.Transfer;
+using Robust.Shared.Network.Transfer;
 
 namespace Robust.UnitTesting.Server.Network;
 
@@ -31,6 +35,7 @@ public sealed class TransferFallbackTest
     private Mock<IServerNetManager> _net = default!;
     private Mock<IConfigurationManager> _cfg = default!;
     private ServerTransferManager _manager = default!;
+    private StatusHostHandlerAsync? _requestHandler;
 
     private void Setup(bool http, bool remember)
     {
@@ -64,9 +69,13 @@ public sealed class TransferFallbackTest
         var log = new Mock<ILogManager>();
         log.Setup(l => l.GetSawmill(It.IsAny<string>())).Returns(new Mock<ISawmill>().Object);
 
+        var host = new Mock<IStatusHost>();
+        host.Setup(h => h.AddHandler(It.IsAny<StatusHostHandlerAsync>()))
+            .Callback<StatusHostHandlerAsync>(handler => _requestHandler = handler);
+
         _manager = new ServerTransferManager(
             _cfg.Object,
-            new Mock<IStatusHost>().Object,
+            host.Object,
             _net.Object,
             log.Object,
             new Mock<ITaskManager>().Object);
@@ -223,6 +232,78 @@ public sealed class TransferFallbackTest
         Assert.That(Inits().Last().HttpInfo, Is.Not.Null, "with remembering off the websocket should be offered again");
     }
 
+    /// <summary>Lupine: a client in the game that lost its socket asks for the game connection and gets it.</summary>
+    [Test]
+    public async Task LostSocketIsReplacedOnRequest()
+    {
+        Setup(http: true, remember: true);
+        var user = new NetUserId(Guid.NewGuid());
+        var channel = NewChannel(user);
+        var moved = new List<INetChannel>();
+        _manager.MovedToGameConnection += moved.Add;
+        var start = new TransferStartInfo { MessageKey = "test" };
+
+        var handshake = _manager.ServerHandshake(channel.Object);
+        await ConnectSocket(user);
+        await handshake.WaitAsync(TimeSpan.FromSeconds(5));
+        channel.SetupGet(c => c.IsHandshakeComplete).Returns(true);
+
+        Ack(channel.Object);
+        Assert.Multiple(() =>
+        {
+            Assert.That(Inits(), Has.Count.EqualTo(2));
+            Assert.That(Inits().Last().HttpInfo, Is.Null, "the answer must not offer a socket");
+            Assert.That(_manager.GetMode(user), Is.EqualTo(TransferChannelMode.WebSocketFailed));
+            Assert.That(moved, Is.Empty, "the client hasn't acknowledged the move yet");
+            Assert.Throws<InvalidOperationException>(() => _manager.StartTransfer(channel.Object, start));
+        });
+
+        Ack(channel.Object);
+        for (var i = 0; i < 100 && moved.Count == 0; i++)
+        {
+            await Task.Delay(20);
+        }
+
+        Assert.That(moved, Is.EqualTo(new[] { channel.Object }));
+        channel.Verify(c => c.Disconnect(It.IsAny<string>()), Times.Never);
+
+        // Remembered, as after a disconnect.
+        _net.Raise(n => n.Disconnect += null, new NetDisconnectedArgs(channel.Object, "Disconnected: quit"));
+        _ = _manager.ServerHandshake(channel.Object);
+        Assert.That(Inits().Last().HttpInfo, Is.Null);
+    }
+
+    /// <summary>Lupine: an ack nobody asked for still disconnects a client that isn't in yet.</summary>
+    [Test]
+    public void UnexpectedAckDuringTheHandshakeDisconnects()
+    {
+        Setup(http: true, remember: true);
+        var channel = NewChannel(new NetUserId(Guid.NewGuid()));
+
+        _ = _manager.ServerHandshake(channel.Object);
+        Ack(channel.Object);
+
+        channel.Verify(c => c.Disconnect("Not lidgren"), Times.Once);
+        Assert.That(Inits(), Has.Count.EqualTo(1));
+    }
+
+    /// <summary>Connects the socket the last init offered, as a client would.</summary>
+    private async Task ConnectSocket(NetUserId user)
+    {
+        Assert.That(_requestHandler, Is.Not.Null, "the manager never registered its request handler");
+        var (url, key) = Inits().Last().HttpInfo!.Value;
+        var context = new Mock<IStatusHandlerContext>();
+        context.SetupGet(c => c.Url).Returns(new Uri(url));
+        context.SetupGet(c => c.IsWebSocketRequest).Returns(true);
+        context.SetupGet(c => c.RequestHeaders).Returns(new Dictionary<string, StringValues>
+        {
+            [TransferImplWebSocket.KeyHeaderName] = Convert.ToBase64String(key),
+            [TransferImplWebSocket.UserIdHeaderName] = user.ToString(),
+        });
+        context.Setup(c => c.AcceptWebSocketAsync()).ReturnsAsync(new SilentWebSocket());
+        Assert.That(await _requestHandler!(context.Object), Is.True);
+    }
+
     [Test]
     public async Task HttpOffUsesTheGameConnection()
     {
@@ -237,5 +318,47 @@ public sealed class TransferFallbackTest
 
         Ack(channel.Object);
         await handshake.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    /// <summary>A socket that stays open and never receives anything.</summary>
+    private sealed class SilentWebSocket : WebSocket
+    {
+        public override WebSocketCloseStatus? CloseStatus => null;
+        public override string? CloseStatusDescription => null;
+        public override WebSocketState State => WebSocketState.Open;
+        public override string? SubProtocol => null;
+
+        public override void Abort()
+        {
+        }
+
+        public override Task CloseAsync(WebSocketCloseStatus status, string? description, CancellationToken cancel)
+        {
+            return Task.CompletedTask;
+        }
+
+        public override Task CloseOutputAsync(WebSocketCloseStatus status, string? description, CancellationToken cancel)
+        {
+            return Task.CompletedTask;
+        }
+
+        public override void Dispose()
+        {
+        }
+
+        public override async Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancel)
+        {
+            await Task.Delay(Timeout.Infinite, cancel);
+            throw new OperationCanceledException(cancel);
+        }
+
+        public override Task SendAsync(
+            ArraySegment<byte> buffer,
+            WebSocketMessageType type,
+            bool endOfMessage,
+            CancellationToken cancel)
+        {
+            return Task.CompletedTask;
+        }
     }
 }

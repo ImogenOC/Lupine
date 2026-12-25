@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using Robust.Client.Network.Transfer;
 using Robust.Shared.IoC;
 using Robust.Shared.Network;
 using Robust.Shared.Network.Transfer;
@@ -55,6 +56,10 @@ public sealed partial class NetworkResourceManager : SharedNetworkResourceManage
 
     private void OnLevelChanged(object? sender, RunLevelChangedEventArgs e)
     {
+        // Lupine: the server only lets us in once we have acknowledged the files it sends first.
+        if (e.NewLevel == ClientRunLevel.Connected && TransferManager is ClientTransferManager transfer)
+            transfer.SetJoined();
+
         // Clear networked resources when disconnecting from a multiplayer game.
         if (e.OldLevel == ClientRunLevel.InGame)
             ClearResources();

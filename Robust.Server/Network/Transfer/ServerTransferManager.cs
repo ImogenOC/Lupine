@@ -66,8 +66,17 @@ internal sealed class ServerTransferManager : BaseTransferManager, ITransferMana
 
     private void RxTransferAckInit(MsgTransferAckInit message)
     {
-        if (!_onlinePlayers.TryGetValue(message.MsgChannel.UserId, out var player)
-            || player.Impl is not TransferImplLidgren lidgren)
+        _onlinePlayers.TryGetValue(message.MsgChannel.UserId, out var player);
+
+        // Lupine: a Lupine client that lost its socket asks for the game connection. An official one only ever answers.
+        if (player?.Impl is ServerTransferImplWebSocket { WebSocket: not null } socket
+            && message.MsgChannel.IsHandshakeComplete)
+        {
+            MoveToGameConnection(message.MsgChannel, player, socket);
+            return;
+        }
+
+        if (player?.Impl is not TransferImplLidgren lidgren)
         {
             message.MsgChannel.Disconnect("Not lidgren");
             return;
@@ -76,10 +85,38 @@ internal sealed class ServerTransferManager : BaseTransferManager, ITransferMana
         lidgren.ReceiveInitAck();
     }
 
+    /// <inheritdoc />
+    public event Action<INetChannel>? MovedToGameConnection;
+
+    /// <summary>
+    /// Lupine: replaces the lost socket of a player in the game. Nothing is sent to them until their client has
+    /// acknowledged the change, as it would refuse data before that.
+    /// </summary>
+    private async void MoveToGameConnection(INetChannel channel, Player player, ServerTransferImplWebSocket socket)
+    {
+        Sawmill.Info($"{channel}: lost the transfer socket, moving to the game connection");
+        MarkHttpFailed(channel);
+
+        var lidgren = NewLidgren(channel);
+        player.Moving = true;
+        player.Impl = lidgren;
+        player.Mode = TransferChannelMode.WebSocketFailed;
+        socket.Dispose();
+
+        await lidgren.ServerInit();
+
+        player.Moving = false;
+        if (_onlinePlayers.TryGetValue(channel.UserId, out var current) && current == player)
+            MovedToGameConnection?.Invoke(channel);
+    }
+
     public Stream StartTransfer(INetChannel channel, TransferStartInfo startInfo)
     {
         if (!_onlinePlayers.TryGetValue(channel.UserId, out var player))
             throw new InvalidOperationException("Player is not connected yet!");
+
+        if (player.Moving) // Lupine
+            throw new InvalidOperationException("Player's transfers are being moved to the game connection");
 
         return player.Impl.StartTransfer(startInfo);
     }
@@ -288,5 +325,8 @@ internal sealed class ServerTransferManager : BaseTransferManager, ITransferMana
 
         /// <summary>Wolfgate: which channel this player's transfers use; see <see cref="IServerTransferStatus"/>.</summary>
         public TransferChannelMode Mode;
+
+        /// <summary>Lupine: waiting for the client to acknowledge the move to the game connection.</summary>
+        public bool Moving;
     }
 }
