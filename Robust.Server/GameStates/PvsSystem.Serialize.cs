@@ -69,6 +69,10 @@ internal sealed partial class PvsSystem
     /// </summary>
     private void SerializeSessionState(PvsSession data)
     {
+        // Lupine: take out what the client held under the roots that the last leave job evicted.
+        if (CullingEnabled)
+            EvictRootDescendants(data);
+
         // Lupine: a state without part of the view would tell the client that it is gone. Logged by PvsGatherJob.
         if (data.GatherFailed)
         {

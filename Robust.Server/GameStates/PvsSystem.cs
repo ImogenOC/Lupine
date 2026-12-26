@@ -258,9 +258,6 @@ internal sealed partial class PvsSystem : EntitySystem
 
         _trafficStats.BeginTick(); // Wolfgate: net stats
 
-        // Lupine: the last leave job has finished; take out what clients held under the roots it evicted.
-        if (CullingEnabled)
-            EvictRootDescendants();
 
         // Lupine: make up for states that failed; see PvsSystem.StateErrors.cs.
         ResyncFailedSessions();

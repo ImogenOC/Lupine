@@ -232,7 +232,7 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
 
     /// <summary>
     /// Range-limited roots the leave job evicted from this client. Everything the client holds under them is evicted on
-    /// the main thread before the next state is built; see <see cref="PvsSystem.EvictRootDescendants"/>.
+    /// the session's thread before its next state is built; see <see cref="PvsSystem.EvictRootDescendants"/>.
     /// </summary>
     public readonly List<NetEntity> EvictedRoots = new();
 
