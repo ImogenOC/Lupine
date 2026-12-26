@@ -197,6 +197,8 @@ internal sealed partial class PvsSystem : EntitySystem
         Subs.CVar(_configManager, CVars.NetForceAckThreshold, OnForceAckChanged, true);
         Subs.CVar(_configManager, CVars.NetPvsReliableSize, v => _reliableSize = v, true); // Lupine
         Subs.CVar(_configManager, CVars.NetPvsUnackedEnterBudget, v => _unackedEnterBudget = v, true);
+        Subs.CVar(_configManager, CVars.NetPvsForcedBudget, v => _forcedBudget = v, true); // Lupine
+        Subs.CVar(_configManager, CVars.NetPvsClientBudgetMax, v => _clientBudgetMax = v, true); // Lupine
         Subs.CVar(_configManager, CVars.NetPvsAckTimeout, v => _ackTimeout = v, true); // Lupine
         Subs.CVar(_configManager, CVars.NetPvsAsync, OnAsyncChanged, true);
         Subs.CVar(_configManager, CVars.NetPvsCompressLevel, ResetParallelism, true);
@@ -345,6 +347,7 @@ internal sealed partial class PvsSystem : EntitySystem
         WaitLeaveTask();
         session.LastReceivedAck = _gameTiming.CurTick;
         session.RequestedFull = true;
+        session.SerializeCost = long.MaxValue; // Lupine: started first
         ClearSendHistory(session);
         ClearPlayerPvsData(session);
     }
@@ -397,6 +400,13 @@ internal sealed partial class PvsSystem : EntitySystem
         {
             session.Budget.NewLimit= _netConfigManager.GetClientCVar(session.Channel, CVars.NetPVSEntityBudget);
             session.Budget.EnterLimit = _netConfigManager.GetClientCVar(session.Channel, CVars.NetPVSEntityEnterBudget);
+
+            // Lupine: these are the client's own settings.
+            if (_clientBudgetMax > 0)
+            {
+                session.Budget.NewLimit = Math.Min(session.Budget.NewLimit, _clientBudgetMax);
+                session.Budget.EnterLimit = Math.Min(session.Budget.EnterLimit, _clientBudgetMax);
+            }
         }
         else
         {

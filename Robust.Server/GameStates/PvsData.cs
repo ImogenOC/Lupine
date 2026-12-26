@@ -259,9 +259,15 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
 
     /// <summary>
     /// Lupine: stopwatch ticks this session's state took to build and serialise last tick, so the next tick starts the
-    /// most expensive sessions first; see PvsSystem.MainThread.cs.
+    /// most expensive sessions first; see PvsSystem.MainThread.cs. The highest value before a full state.
     /// </summary>
-    public long SerializeCost;
+    public long SerializeCost = long.MaxValue;
+
+    /// <summary>
+    /// Lupine: what is left of <see cref="CVars.NetPvsForcedBudget"/> for the state being built; see
+    /// PvsSystem.ForcedBudget.cs.
+    /// </summary>
+    public int ForcedBudget;
 
     /// <summary>
     /// Lupine: scratch list for the grids near one of this session's viewers, so sessions can gather chunks in

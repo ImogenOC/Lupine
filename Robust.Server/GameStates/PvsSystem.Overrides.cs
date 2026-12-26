@@ -63,6 +63,7 @@ internal sealed partial class PvsSystem
         };
 
         var fromTick = session.FromTick;
+        session.ForcedBudget = _forcedBudget; // Lupine
 
         // Wolfgate: a session that holds the whole list only gets what changed; see PvsSystem.ForceDelta.cs.
         if (!TryAddForcedDelta(session, fromTick))
@@ -70,9 +71,7 @@ internal sealed partial class PvsSystem
             var curTick = _gameTiming.CurTick;
             foreach (ref var ent in CollectionsMarshal.AsSpan(_cachedForceOverride))
             {
-                ref var meta = ref _metadataMemory.GetRef(ent.Ptr.Index);
-                meta.Validate(ent.Meta);
-                AddEntity(session, ref ent, ref meta, fromTick);
+                AddForcedEntity(session, ref ent, fromTick); // Lupine: within net.pvs_forced_budget
                 if (_forceDelta)
                     NoteForcedResult(session, ent.Ptr, curTick);
             }

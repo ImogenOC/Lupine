@@ -26,6 +26,7 @@ internal sealed partial class PvsSystem
     {
         _overridesStale = false;
         _overridesVersion = _pvsOverride.GlobalVersion;
+        CacheForcedGrids();
     }
 
     /// <summary>

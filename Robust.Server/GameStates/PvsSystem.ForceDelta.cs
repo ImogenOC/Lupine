@@ -149,9 +149,7 @@ internal sealed partial class PvsSystem
             if (entry.Changed <= fromTick)
                 continue;
 
-            ref var meta = ref _metadataMemory.GetRef(entry.Ent.Ptr.Index);
-            meta.Validate(entry.Ent.Meta);
-            AddEntity(session, ref entry.Ent, ref meta, fromTick);
+            AddForcedEntity(session, ref entry.Ent, fromTick); // Lupine: within net.pvs_forced_budget
             NoteForcedResult(session, entry.Ent.Ptr, cur);
         }
 

@@ -31,6 +31,7 @@ public class PvsBenchmark
     private IEntityManager _entMan = default!;
     private IGameTiming _timing = default!;
     private PvsSystem _pvs = default!;
+    private IServerGameStateManager _stateManager = default!;
     private SharedTransformSystem _xforms = default!;
     private ICommonSession[] _sessions = default!;
     private EntityUid _grid;
@@ -65,6 +66,7 @@ public class PvsBenchmark
         _entMan = _server.EntMan;
         _timing = _server.Timing;
         _pvs = _server.System<PvsSystem>();
+        _stateManager = _server.ResolveDependency<IServerGameStateManager>();
         _xforms = _server.System<SharedTransformSystem>();
         _sessions = await _server.AddDummySessions(Players);
 
@@ -152,6 +154,23 @@ public class PvsBenchmark
     public void SteadyTick()
     {
         _server.WaitPost(Tick).GetAwaiter().GetResult();
+    }
+
+    /// <summary>
+    /// One player's state from nothing, with all of the small grids or as many as net.pvs_forced_budget allows.
+    /// </summary>
+    [Benchmark]
+    public void FullState()
+    {
+        _server.WaitPost(() =>
+        {
+            var session = _pvs.PlayerData[_sessions[0]];
+            session.FullStateRequestCooldownEnd = default;
+            session.FullStates = 0;
+            _stateManager.ClientRequestFull?.Invoke(_sessions[0], _timing.CurTick, null);
+            _timing.CurTick += 1;
+            _pvs.SendGameStates([_sessions[0]]);
+        }).GetAwaiter().GetResult();
     }
 
     /// <summary>One player leaves the grid's view, so everything the client holds under it is evicted.</summary>
