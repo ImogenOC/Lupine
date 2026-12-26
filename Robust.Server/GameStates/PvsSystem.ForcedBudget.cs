@@ -20,8 +20,8 @@ namespace Robust.Server.GameStates;
 // waits: PvsSystem.ForceDelta.cs counts a list as complete without it.
 //
 // These can't wait: a grid near a viewer, one that something force-sent or overridden is attached to, and one that is
-// joined to an entity the client has, such as a docked ship, as a joint needs both its ends. What a viewer is attached to
-// is added on its own.
+// joined to an entity the client has, such as a docked ship, up to net.pvs_joined_max of those. The joints of the others
+// are held back until they come; see PvsSystem.WithheldJoints.cs. What a viewer is attached to is added on its own.
 internal sealed partial class PvsSystem
 {
     [Dependency] private EntityQuery<MapGridComponent> _gridQuery = default!;

@@ -215,6 +215,7 @@ internal sealed partial class PvsSystem : EntitySystem
         _serverGameStateManager.ClientRequestFull += OnClientRequestFull;
         _parallelMgr.ParallelCountChanged += ResetParallelism;
 
+        InitializeWithheldJoints(); // Lupine
         InitializeDirty();
         InitializePvsArray();
     }
@@ -266,6 +267,7 @@ internal sealed partial class PvsSystem : EntitySystem
         // Lupine: make up for states that failed; see PvsSystem.StateErrors.cs.
         ResyncFailedSessions();
         RetryFailedStates();
+        ResendJoints();
 
         // Get visible chunks, and update any dirty chunks.
         BeforeSerializeStates();
@@ -426,6 +428,7 @@ internal sealed partial class PvsSystem : EntitySystem
 
         AddJoinedGrids(session, session.FromTick); // Lupine: with what came in since the force-send lists
         AddJoinedPartners(session, session.FromTick);
+        WithholdJoints(session); // Lupine
 
 #if DEBUG
         VerifySessionData(session);

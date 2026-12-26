@@ -564,8 +564,8 @@ namespace Robust.Shared
 
         /// <summary>
         /// Lupine: how many grids go in one game state only because they are joined to one that the client has or gets in
-        /// it, such as docked ships. A client that gets one end of a joint first never repairs it. The ones past this come
-        /// as they otherwise would, and their joints stay broken on that client until they are made again. 0 turns it off.
+        /// it, such as docked ships. The ones past this come as they otherwise would, and their joints are made on that
+        /// client when they do. 0 turns it off.
         /// </summary>
         public static readonly CVarDef<int> NetPvsJoinedMax =
             CVarDef.Create("net.pvs_joined_max", 64, CVar.ARCHIVE | CVar.SERVERONLY);

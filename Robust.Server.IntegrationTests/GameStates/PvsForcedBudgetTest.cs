@@ -379,10 +379,10 @@ public sealed class PvsForcedBudgetTest : RobustIntegrationTest
         await Arrive(server, client, world, chain, forceSent);
         Assert.That(chain.All(x => world.LastSeen(x) != GameTick.Zero), "a docked ship came later");
         await RunTicksSync(server, client, 30);
-        await AssertJoints(server, client, chain, chain.Count);
+        await AssertJoints(server, client, chain);
     }
 
-    /// <summary>Past net.pvs_joined_max the ships still all arrive, but later.</summary>
+    /// <summary>Past net.pvs_joined_max the ships still all arrive, but later, and their joints are made then.</summary>
     [Test]
     public async Task JoinedGridsHaveALimit([Values] bool delta)
     {
@@ -396,7 +396,7 @@ public sealed class PvsForcedBudgetTest : RobustIntegrationTest
         Assert.That(chain.Count(x => world.LastSeen(x) != GameTick.Zero), Is.EqualTo(11));
         await RunTicksSync(server, client, 40);
         await world.AssertOnClient(chain);
-        await AssertJoints(server, client, chain, 11);
+        await AssertJoints(server, client, chain);
     }
 
     /// <summary>
@@ -421,10 +421,10 @@ public sealed class PvsForcedBudgetTest : RobustIntegrationTest
         return grids;
     }
 
-    private static async Task Arrive(ServerIntegrationInstance server, ClientIntegrationInstance client, World world, List<EntityUid> grids, bool forceSent)
+    private static async Task Arrive(ServerIntegrationInstance server, ClientIntegrationInstance client, World world, List<EntityUid> grids, bool forceSent, int on = 0)
     {
         await server.WaitPost(() => server.System<SharedTransformSystem>()
-            .SetCoordinates(world.Session.AttachedEntity!.Value, new EntityCoordinates(grids[0], new Vector2(0.5f, 0.5f))));
+            .SetCoordinates(world.Session.AttachedEntity!.Value, new EntityCoordinates(grids[on], new Vector2(0.5f, 0.5f))));
         await RunTicksSync(server, client, 1);
         if (!forceSent)
             return;
@@ -438,19 +438,116 @@ public sealed class PvsForcedBudgetTest : RobustIntegrationTest
         });
     }
 
-    /// <summary>Asserts that the first grids have all their joints on the client, with both ends.</summary>
-    private static Task AssertJoints(ServerIntegrationInstance server, ClientIntegrationInstance client, List<EntityUid> grids, int first)
+    /// <summary>
+    /// A client can have one of several docked ships already, because something that is sent to it from anywhere sits on it.
+    /// The joints are whole once it goes there, and stay so when it leaves, comes back and leaves again.
+    /// </summary>
+    [Test]
+    public async Task OverriddenShipKeepsItsJoints(
+        [Values] Override kind,
+        [Values] bool arriveOnOther,
+        [Values] bool delta,
+        [Values(0, 64)] int joinedMax)
+    {
+        await using var pair = await StartConnectedPair();
+        var (client, server) = pair;
+        var world = await Setup(server, client, sessionList: true, delta, Budget);
+        await server.WaitPost(() => server.ResolveDependency<IConfigurationManager>().SetCVar(CVars.NetPvsJoinedMax, joinedMax));
+        var ships = await MakeStation(server, client, world, 5);
+        var known = ships[4];
+
+        await server.WaitPost(() =>
+        {
+            var overrides = server.System<PvsOverrideSystem>();
+            var shield = server.EntMan.SpawnAttachedTo(null, new EntityCoordinates(known, new Vector2(0.5f, 0.5f)));
+            switch (kind)
+            {
+                case Override.Global:
+                    overrides.AddGlobalOverride(shield);
+                    break;
+                case Override.Session:
+                    overrides.AddSessionOverride(shield, world.Session);
+                    break;
+                case Override.Forced:
+                    overrides.AddForceSend(shield);
+                    break;
+                case Override.ForcedToSession:
+                    overrides.AddForceSend(shield, world.Session);
+                    break;
+                case Override.Child:
+                    overrides.AddGlobalOverride(server.EntMan.SpawnAttachedTo(null, new EntityCoordinates(shield, default)));
+                    break;
+            }
+        });
+        await RunTicksSync(server, client, 20);
+        Assert.That(world.LastSeen(known), Is.Not.EqualTo(GameTick.Zero));
+        Assert.That(ships.Count(x => world.LastSeen(x) != GameTick.Zero), Is.EqualTo(1), "a ship brought others along");
+        await AssertNoBrokenJoints(server, client, known);
+
+        foreach (var away in new[] { 40, 3, 17, 40 })
+        {
+            await Arrive(server, client, world, ships, forceSent: true, arriveOnOther ? 0 : 4);
+            await RunTicksSync(server, client, 30);
+            await world.AssertOnClient(ships);
+            await AssertJoints(server, client, ships);
+            Assert.That(world.Data.WithheldJoints, Is.Empty);
+
+            await server.WaitPost(() =>
+            {
+                server.System<SharedTransformSystem>()
+                    .SetCoordinates(world.Session.AttachedEntity!.Value, new EntityCoordinates(world.Map, default));
+                foreach (var ship in ships)
+                {
+                    server.System<PvsOverrideSystem>().RemoveForceSend(ship, world.Session);
+                }
+            });
+            await RunTicksSync(server, client, away);
+
+            // Something changes about the joints of the ship that is left behind, so it is sent without the others.
+            await AssertNoBrokenJoints(server, client, known);
+            await server.WaitPost(() => server.EntMan.Dirty(known, server.EntMan.GetComponent<JointComponent>(known)));
+            await RunTicksSync(server, client, 5);
+            await AssertNoBrokenJoints(server, client, known);
+        }
+    }
+
+    public enum Override : byte
+    {
+        Global,
+        Session,
+        Forced,
+        ForcedToSession,
+        Child,
+    }
+
+    private static Task AssertNoBrokenJoints(ServerIntegrationInstance server, ClientIntegrationInstance client, EntityUid uid)
     {
         return client.WaitPost(() =>
         {
-            foreach (var uid in grids.Take(first))
+            var cUid = client.EntMan.GetEntity(server.EntMan.GetNetEntity(uid));
+            Assert.That(client.EntMan.EntityExists(cUid));
+            if (!client.EntMan.TryGetComponent(cUid, out JointComponent? joints))
+                return;
+
+            foreach (var joint in joints.GetJoints.Values)
+            {
+                Assert.That(client.EntMan.EntityExists(joint.BodyAUid) && client.EntMan.EntityExists(joint.BodyBUid),
+                    "a joint has only one end");
+            }
+        });
+    }
+
+    /// <summary>Asserts that the grids have all their joints on the client, with both ends.</summary>
+    private static Task AssertJoints(ServerIntegrationInstance server, ClientIntegrationInstance client, List<EntityUid> grids)
+    {
+        return client.WaitPost(() =>
+        {
+            foreach (var uid in grids)
             {
                 var net = server.EntMan.GetNetEntity(uid);
                 Assert.That(client.EntMan.TryGetEntity(net, out var cUid), "a grid is missing");
                 var joints = client.EntMan.GetComponent<JointComponent>(cUid!.Value);
                 Assert.That(joints.JointCount, Is.EqualTo(server.EntMan.GetComponent<JointComponent>(uid).JointCount));
-                if (first < grids.Count)
-                    continue; // The first grid is joined to some that came too late.
 
                 foreach (var joint in joints.GetJoints.Values)
                 {

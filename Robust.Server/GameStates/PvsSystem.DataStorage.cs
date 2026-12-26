@@ -209,6 +209,7 @@ internal sealed partial class PvsSystem
         session.Evicted.Clear();
         session.EvictedRoots.Clear();
         session.LeftRoots.Clear(); // Lupine
+        session.WithheldJoints.Clear(); // Lupine
         session.EvictionCursor = 0;
         session.ForceWaiting.Clear(); // Lupine
     }

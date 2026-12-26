@@ -298,6 +298,12 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     /// <inheritdoc cref="ForceQueue"/>
     public readonly Queue<EntityUid> JoinedQueue = new();
 
+    /// <summary>
+    /// Lupine: joints that were left out of what this client was sent, as grid and other end. See
+    /// PvsSystem.WithheldJoints.cs.
+    /// </summary>
+    public readonly HashSet<(NetEntity Grid, NetEntity Other)> WithheldJoints = new();
+
     /// <summary>Lupine: what is left of net.pvs_joined_max for the state being built.</summary>
     public int JoinedLeft;
 
