@@ -29,7 +29,7 @@ internal sealed partial class PvsSystem
     internal const int EvictWalkLimit = 2048;
 
     /// <summary>
-    /// Evicts everything a client holds under each range-limited root the leave job evicted from it, so the client
+    /// Evicts everything a client holds under each range-limited root that was evicted from it, so the client
     /// deletes those entities with the root and gets them as new on return. Runs on the session's own thread, before its
     /// state is built, which is the state the eviction rides in.
     /// </summary>
@@ -332,6 +332,7 @@ internal sealed partial class PvsSystem
         for (var i = evicted.Count - 1; i >= 0; i--)
         {
             var (netEntity, tick) = evicted[i];
+            session.HasNewEvictions |= tick == _gameTiming.CurTick; // Lupine
             if (tick > fromTick)
                 deletions.Add(netEntity);
             else

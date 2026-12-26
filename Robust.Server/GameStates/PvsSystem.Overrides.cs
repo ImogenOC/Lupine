@@ -64,6 +64,7 @@ internal sealed partial class PvsSystem
 
         var fromTick = session.FromTick;
         session.ForcedBudget = _forcedBudget; // Lupine
+        session.JoinedLeft = _joinedMax; // Lupine
 
         // Wolfgate: a session that holds the whole list only gets what changed; see PvsSystem.ForceDelta.cs.
         if (!TryAddForcedDelta(session, fromTick))

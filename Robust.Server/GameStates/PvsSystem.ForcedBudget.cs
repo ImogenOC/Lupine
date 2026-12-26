@@ -29,6 +29,7 @@ internal sealed partial class PvsSystem
 
     private int _forcedBudget;
     private int _clientBudgetMax;
+    private int _joinedMax;
 
     /// <summary>What force-sent entities other than grids, and global overrides, are attached to.</summary>
     private readonly HashSet<EntityUid> _forcedParents = new();
@@ -160,6 +161,7 @@ internal sealed partial class PvsSystem
             if (IsSentThisTick(session, uid, cur))
                 continue;
 
+            session.JoinedSet.Clear();
             GetJoined(session, uid);
 
             // One of them is still being deleted on the client, so all of them wait for that.
@@ -172,8 +174,11 @@ internal sealed partial class PvsSystem
                             && session.DataMemory.GetRef(meta.PvsData.Index).Evicted > fromTick;
             }
 
-            if (!heldBack)
-                AddWaitingJoined(session, fromTick);
+            if (heldBack)
+                continue;
+
+            AddWaitingGrid(session, uid, fromTick);
+            AddWaitingJoined(session, fromTick);
         }
 
         queue.Clear();
@@ -185,15 +190,16 @@ internal sealed partial class PvsSystem
     /// </summary>
     private void AddJoinedGrids(PvsSession session, GameTick fromTick)
     {
-        if (session.ForceWaiting.Count == 0)
-            return;
-
         var cur = _gameTiming.CurTick;
         foreach (var uid in session.ForceWaiting)
         {
+            if (session.JoinedLeft <= 0)
+                return;
+
             if (!_jointQuery.HasComp(uid) || IsSentThisTick(session, uid, cur))
                 continue;
 
+            session.JoinedSet.Clear();
             GetJoined(session, uid);
 
             var held = false;
@@ -212,16 +218,67 @@ internal sealed partial class PvsSystem
         }
     }
 
-    /// <summary>Fills <see cref="PvsSession.JoinedSet"/> with an entity and all it is joined to.</summary>
+    /// <summary>
+    /// Adds the grids that the ones in view are joined to and the client doesn't have. Someone who arrives on a docked ship
+    /// gets that ship because they stand on it, a tick before content puts the map's grids in their force-send list.
+    /// </summary>
+    private void AddJoinedPartners(PvsSession session, GameTick fromTick)
+    {
+        if (session.JoinedLeft <= 0)
+            return;
+
+        var cur = _gameTiming.CurTick;
+        var joined = session.JoinedSet;
+        joined.Clear();
+
+        foreach (var uid in session.ViewGrids)
+        {
+            if (_jointQuery.HasComp(uid) && IsSentThisTick(session, uid, cur))
+                GetJoined(session, uid);
+        }
+
+        foreach (var uid in joined)
+        {
+            if (session.JoinedLeft <= 0)
+                return;
+
+            if (!_gridQuery.HasComp(uid)
+                || !_metaQuery.TryGetComponent(uid, out var meta)
+                || meta.PvsData == PvsIndex.Invalid
+                || meta.EntityLifeStage >= EntityLifeStage.Terminating
+                || !_xformQuery.GetComponent(uid).ParentUid.IsValid())
+            {
+                continue;
+            }
+
+            // One that isn't force-sent goes in every state for as long as the other one does, or it would leave again.
+            var seen = session.DataMemory.GetRef(meta.PvsData.Index).LastSeen;
+            if (seen == cur
+                || seen != GameTick.Zero && (_forceHeld.Contains(meta.PvsData) || IsSessionForceHeld(session, meta.PvsData)))
+            {
+                continue;
+            }
+
+            session.JoinedLeft--;
+            AddWaitingGrid(session, uid, fromTick);
+        }
+    }
+
+    /// <summary>
+    /// Adds an entity and what it is joined to, directly or through others, to <see cref="PvsSession.JoinedSet"/>, the
+    /// nearest joints first. Stops well past what one state takes.
+    /// </summary>
     private void GetJoined(PvsSession session, EntityUid uid)
     {
         var set = session.JoinedSet;
-        var stack = session.JoinedStack;
-        set.Clear();
-        set.Add(uid);
-        stack.Push(uid);
+        var queue = session.JoinedQueue;
+        if (!set.Add(uid))
+            return;
 
-        while (stack.TryPop(out var next))
+        queue.Clear();
+        queue.Enqueue(uid);
+
+        while (set.Count <= 4 * _joinedMax && queue.TryDequeue(out var next))
         {
             if (!_jointQuery.TryGetComponent(next, out var joints))
                 continue;
@@ -229,19 +286,27 @@ internal sealed partial class PvsSystem
             foreach (var joint in joints.Joints.Values)
             {
                 if (set.Add(joint.BodyAUid))
-                    stack.Push(joint.BodyAUid);
+                    queue.Enqueue(joint.BodyAUid);
                 if (set.Add(joint.BodyBUid))
-                    stack.Push(joint.BodyBUid);
+                    queue.Enqueue(joint.BodyBUid);
             }
         }
     }
 
+    /// <summary>Adds the waiting ones among <see cref="PvsSession.JoinedSet"/>, up to net.pvs_joined_max in a state.</summary>
     private void AddWaitingJoined(PvsSession session, GameTick fromTick)
     {
+        var cur = _gameTiming.CurTick;
         foreach (var uid in session.JoinedSet)
         {
-            if (session.ForceWaiting.Contains(uid))
-                AddWaitingGrid(session, uid, fromTick);
+            if (session.JoinedLeft <= 0)
+                return;
+
+            if (!session.ForceWaiting.Contains(uid) || IsSentThisTick(session, uid, cur))
+                continue;
+
+            session.JoinedLeft--;
+            AddWaitingGrid(session, uid, fromTick);
         }
     }
 

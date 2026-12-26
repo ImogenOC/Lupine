@@ -35,7 +35,11 @@ public sealed class PvsRangeLimitedGridTest : RobustIntegrationTest
         var cEntMan = client.ResolveDependency<IEntityManager>();
         var stateMan = client.ResolveDependency<Robust.Client.GameStates.IClientGameStateManager>();
 
-        server.Post(() => confMan.SetCVar(CVars.NetPVS, true));
+        server.Post(() =>
+        {
+            confMan.SetCVar(CVars.NetPVS, true);
+            confMan.SetCVar(CVars.NetPvsRootLinger, 0f);
+        });
 
         var fullStates = 0;
         stateMan.GameStateApplied += args =>
@@ -140,7 +144,11 @@ public sealed class PvsRangeLimitedGridTest : RobustIntegrationTest
         var pvsOverride = server.System<PvsOverrideSystem>();
         var cEntMan = client.ResolveDependency<IEntityManager>();
 
-        server.Post(() => confMan.SetCVar(CVars.NetPVS, true));
+        server.Post(() =>
+        {
+            confMan.SetCVar(CVars.NetPVS, true);
+            confMan.SetCVar(CVars.NetPvsRootLinger, 0f);
+        });
 
         // One departure a tick, so the grid's deletion reaches the client before its children's departures do.
         client.Post(() => cConfMan.SetCVar(CVars.NetPVSEntityExitBudget, 1));

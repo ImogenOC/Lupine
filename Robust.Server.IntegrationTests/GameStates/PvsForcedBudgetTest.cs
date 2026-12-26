@@ -364,6 +364,103 @@ public sealed class PvsForcedBudgetTest : RobustIntegrationTest
         });
     }
 
+    /// <summary>
+    /// Someone who arrives on a docked ship gets all that is docked to it in the same state, a tick before the grids of that
+    /// map are force-sent to them.
+    /// </summary>
+    [Test]
+    public async Task DockedShipsArriveWithTheirJoints([Values] bool forceSent, [Values] bool delta, [Values(0, 1, 250)] int budget)
+    {
+        await using var pair = await StartConnectedPair();
+        var (client, server) = pair;
+        var world = await Setup(server, client, sessionList: true, delta, budget);
+        var chain = await MakeStation(server, client, world, 40);
+
+        await Arrive(server, client, world, chain, forceSent);
+        Assert.That(chain.All(x => world.LastSeen(x) != GameTick.Zero), "a docked ship came later");
+        await RunTicksSync(server, client, 30);
+        await AssertJoints(server, client, chain, chain.Count);
+    }
+
+    /// <summary>Past net.pvs_joined_max the ships still all arrive, but later.</summary>
+    [Test]
+    public async Task JoinedGridsHaveALimit([Values] bool delta)
+    {
+        await using var pair = await StartConnectedPair();
+        var (client, server) = pair;
+        var world = await Setup(server, client, sessionList: true, delta, Budget);
+        await server.WaitPost(() => server.ResolveDependency<IConfigurationManager>().SetCVar(CVars.NetPvsJoinedMax, 10));
+        var chain = await MakeStation(server, client, world, 40);
+
+        await Arrive(server, client, world, chain, forceSent: true);
+        Assert.That(chain.Count(x => world.LastSeen(x) != GameTick.Zero), Is.EqualTo(11));
+        await RunTicksSync(server, client, 40);
+        await world.AssertOnClient(chain);
+        await AssertJoints(server, client, chain, 11);
+    }
+
+    /// <summary>
+    /// Makes a grid far away that 40 others are joined to, some of them to one another, and that nobody has seen yet.
+    /// </summary>
+    private static async Task<List<EntityUid>> MakeStation(ServerIntegrationInstance server, ClientIntegrationInstance client, World world, int ships)
+    {
+        var grids = new List<EntityUid>();
+        await server.WaitPost(() =>
+        {
+            var joints = server.System<SharedJointSystem>();
+            for (var i = 0; i <= ships; i++)
+            {
+                grids.Add(world.AddGrid(new Vector2(5000 + i * 40, 0)));
+                server.System<PvsOverrideSystem>().RemoveForceSend(grids[i], world.Session);
+                if (i > 0)
+                    joints.CreateWeldJoint(grids[i % 4 == 0 ? i - 1 : 0], grids[i], $"docking{i}");
+            }
+        });
+        await RunTicksSync(server, client, 5);
+        Assert.That(grids.All(x => world.LastSeen(x) == GameTick.Zero));
+        return grids;
+    }
+
+    private static async Task Arrive(ServerIntegrationInstance server, ClientIntegrationInstance client, World world, List<EntityUid> grids, bool forceSent)
+    {
+        await server.WaitPost(() => server.System<SharedTransformSystem>()
+            .SetCoordinates(world.Session.AttachedEntity!.Value, new EntityCoordinates(grids[0], new Vector2(0.5f, 0.5f))));
+        await RunTicksSync(server, client, 1);
+        if (!forceSent)
+            return;
+
+        await server.WaitPost(() =>
+        {
+            foreach (var grid in grids)
+            {
+                server.System<PvsOverrideSystem>().AddForceSend(grid, world.Session);
+            }
+        });
+    }
+
+    /// <summary>Asserts that the first grids have all their joints on the client, with both ends.</summary>
+    private static Task AssertJoints(ServerIntegrationInstance server, ClientIntegrationInstance client, List<EntityUid> grids, int first)
+    {
+        return client.WaitPost(() =>
+        {
+            foreach (var uid in grids.Take(first))
+            {
+                var net = server.EntMan.GetNetEntity(uid);
+                Assert.That(client.EntMan.TryGetEntity(net, out var cUid), "a grid is missing");
+                var joints = client.EntMan.GetComponent<JointComponent>(cUid!.Value);
+                Assert.That(joints.JointCount, Is.EqualTo(server.EntMan.GetComponent<JointComponent>(uid).JointCount));
+                if (first < grids.Count)
+                    continue; // The first grid is joined to some that came too late.
+
+                foreach (var joint in joints.GetJoints.Values)
+                {
+                    Assert.That(client.EntMan.EntityExists(joint.BodyAUid) && client.EntMan.EntityExists(joint.BodyBUid),
+                        "a joint has only one end");
+                }
+            }
+        });
+    }
+
     private static async Task<World> Setup(
         ServerIntegrationInstance server,
         ClientIntegrationInstance client,

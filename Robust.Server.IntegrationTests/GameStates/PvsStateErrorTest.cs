@@ -334,6 +334,7 @@ public sealed class PvsStateErrorTest : RobustIntegrationTest
             var cfg = server.ResolveDependency<IConfigurationManager>();
             cfg.SetCVar(CVars.NetPvsForceDelta, true);
             cfg.SetCVar(CVars.NetPvsSessionForceDelta, true);
+            cfg.SetCVar(CVars.NetPvsRootLinger, 0f);
         });
 
         var (player, session, _) = await Join(client, server, 1);

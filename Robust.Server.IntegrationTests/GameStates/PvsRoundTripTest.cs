@@ -10,6 +10,7 @@ using Robust.Shared.Configuration;
 using Robust.Shared.Containers;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
+using Robust.Shared.Map.Components;
 using Robust.Shared.Maths;
 using Robust.Shared.Player;
 
@@ -17,13 +18,13 @@ namespace Robust.UnitTesting.Server.GameStates;
 
 /// <summary>
 /// Lupine: a player who leaves a map and comes back keeps their body, what they carry and what they sit in, however soon
-/// they are back. See PvsSystem.Evict.cs.
+/// they are back. See PvsSystem.Evict.cs and PvsSystem.LeftRoots.cs.
 /// </summary>
 public sealed class PvsRoundTripTest : RobustIntegrationTest
 {
 
     [Test]
-    public async Task BodySurvivesRoundTrips([Values] bool delta, [Values] bool manyEyes)
+    public async Task BodySurvivesRoundTrips([Values(0, 8)] int linger, [Values] bool delta, [Values] bool manyEyes)
     {
         await using var pair = await StartConnectedPair();
         var (client, server) = pair;
@@ -40,6 +41,7 @@ public sealed class PvsRoundTripTest : RobustIntegrationTest
             confMan.SetCVar(CVars.NetPVS, true);
             confMan.SetCVar(CVars.NetPvsForceDelta, delta);
             confMan.SetCVar(CVars.NetPvsSessionForceDelta, delta);
+            confMan.SetCVar(CVars.NetPvsRootLinger, linger / (float) server.Timing.TickRate);
         });
         await RunTicksSync(server, client, 10);
 
@@ -118,6 +120,10 @@ public sealed class PvsRoundTripTest : RobustIntegrationTest
             await AssertSame($"six hops of {ticks} ticks");
         }
 
+        // Gone for good, the grids are deleted on the client.
+        await Go(1, player, 30);
+        Assert.That(cEntMan.TryGetEntity(entMan.GetNetEntity(ships[0][4]), out _), Is.False, "the client kept a grid it left");
+
         return;
 
         void Watch(int place)
@@ -160,4 +166,71 @@ public sealed class PvsRoundTripTest : RobustIntegrationTest
         }
     }
 
+
+    /// <summary>
+    /// A grid that the client keeps while its player is away gets what changed on it meanwhile, removed chunks too.
+    /// </summary>
+    [Test]
+    public async Task ChangesWhileAwayArrive([Values] bool delta)
+    {
+        await using var pair = await StartConnectedPair();
+        var (client, server) = pair;
+        var entMan = server.EntMan;
+        var maps = server.System<SharedMapSystem>();
+        var overrides = server.System<PvsOverrideSystem>();
+        var confMan = server.ResolveDependency<IConfigurationManager>();
+        await server.WaitPost(() =>
+        {
+            confMan.SetCVar(CVars.NetPVS, true);
+            confMan.SetCVar(CVars.NetPvsForceDelta, delta);
+            confMan.SetCVar(CVars.NetPvsSessionForceDelta, delta);
+            confMan.SetCVar(CVars.NetPvsRootLinger, 2f);
+        });
+        await RunTicksSync(server, client, 10);
+
+        EntityUid grid = default;
+        ICommonSession session = default!;
+        await server.WaitPost(() =>
+        {
+            session = server.PlayerMan.Sessions.First();
+            var ent = maps.CreateGridEntity(maps.CreateMap());
+            grid = ent.Owner;
+            for (var x = 0; x < 40; x++)
+            {
+                maps.SetTile(ent, new Vector2i(x, 0), new Tile(1));
+            }
+
+            overrides.SetRangeLimited(grid, true);
+            overrides.AddForceSend(grid, session);
+            var player = entMan.SpawnAttachedTo(null, new EntityCoordinates(maps.CreateMap(), default));
+            server.PlayerMan.SetAttachedEntity(session, player);
+            server.PlayerMan.JoinGame(session);
+        });
+        await RunTicksSync(server, client, 30);
+        await AssertChunks(3);
+
+        await server.WaitPost(() => overrides.RemoveForceSend(grid, session));
+        await RunTicksSync(server, client, 5);
+        await server.WaitPost(() =>
+        {
+            for (var x = 32; x < 40; x++)
+            {
+                maps.SetTile(grid, entMan.GetComponent<MapGridComponent>(grid), new Vector2i(x, 0), Tile.Empty);
+            }
+        });
+        await RunTicksSync(server, client, 30);
+        await AssertChunks(3);
+
+        await server.WaitPost(() => overrides.AddForceSend(grid, session));
+        await RunTicksSync(server, client, 10);
+        await AssertChunks(2);
+        return;
+
+        async Task AssertChunks(int count)
+        {
+            await client.WaitPost(() => Assert.That(
+                client.EntMan.GetComponent<MapGridComponent>(client.EntMan.GetEntity(entMan.GetNetEntity(grid))).Chunks,
+                Has.Count.EqualTo(count)));
+        }
+    }
 }

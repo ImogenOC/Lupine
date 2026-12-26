@@ -231,10 +231,22 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     public readonly List<(NetEntity Entity, GameTick Tick)> Evicted = new();
 
     /// <summary>
-    /// Range-limited roots the leave job evicted from this client. Everything the client holds under them is evicted on
+    /// Range-limited roots evicted from this client for the state being built. Everything the client holds under them is evicted on
     /// the session's thread before its next state is built; see <see cref="PvsSystem.EvictRootDescendants"/>.
     /// </summary>
     public readonly List<NetEntity> EvictedRoots = new();
+
+    /// <summary>
+    /// Lupine: range-limited roots that left this client's view, with the first tick without them, oldest first. The client
+    /// has them until net.pvs_root_linger is over; see PvsSystem.LeftRoots.cs.
+    /// </summary>
+    public readonly Queue<(NetEntity Root, GameTick Left)> LeftRoots = new();
+
+    /// <summary>Lupine: scratch set for what this client still needs of <see cref="LeftRoots"/>.</summary>
+    public readonly HashSet<EntityUid> NeededRoots = new();
+
+    /// <summary>Lupine: the state being built tells the client to delete entities that still exist.</summary>
+    public bool HasNewEvictions;
 
     /// <summary>
     /// First tick at which this client's held entities are swept for eviction again.
@@ -284,7 +296,10 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     public readonly HashSet<EntityUid> JoinedSet = new();
 
     /// <inheritdoc cref="ForceQueue"/>
-    public readonly Stack<EntityUid> JoinedStack = new();
+    public readonly Queue<EntityUid> JoinedQueue = new();
+
+    /// <summary>Lupine: what is left of net.pvs_joined_max for the state being built.</summary>
+    public int JoinedLeft;
 
     /// <summary>
     /// Lupine: scratch list for the grids near one of this session's viewers, so sessions can gather chunks in

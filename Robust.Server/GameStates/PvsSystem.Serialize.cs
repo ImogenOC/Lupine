@@ -69,9 +69,6 @@ internal sealed partial class PvsSystem
     /// </summary>
     private void SerializeSessionState(PvsSession data)
     {
-        // Lupine: take out what the client held under the roots that the last leave job evicted.
-        if (CullingEnabled)
-            EvictRootDescendants(data);
 
         // Lupine: a state without part of the view would tell the client that it is gone. Logged by PvsGatherJob.
         if (data.GatherFailed)
@@ -80,6 +77,10 @@ internal sealed partial class PvsSystem
             OnSessionStateFailed(data);
             return;
         }
+
+        data.HasNewEvictions = false; // Lupine
+        if (CullingEnabled)
+            EvictLeftRoots(data); // Lupine
 
         var timer = StartTimer(); // Lupine: session metrics
         var state = ComputeSessionState(data);
@@ -98,7 +99,7 @@ internal sealed partial class PvsSystem
         }
 
         // Lupine: only once nothing can fail any more; OnSessionStateFailed has its own rule.
-        InterlockedHelper.Min(ref _oldestAck, data.FromTick.Value);
+        InterlockedHelper.Min(ref _oldestAck, GetOldestNeeded(data));
 
         RecordTrafficStats(state, data.StateStream); // Wolfgate: net stats
 

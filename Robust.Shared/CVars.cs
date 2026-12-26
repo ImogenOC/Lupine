@@ -556,6 +556,21 @@ namespace Robust.Shared
             CVarDef.Create("net.pvs_forced_budget", 250, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
+        /// Lupine: seconds that a client keeps a range-limited grid or map after it left view, before it is told to delete
+        /// it with everything on it. Someone who is back sooner still has it. 0 deletes it on the next tick.
+        /// </summary>
+        public static readonly CVarDef<float> NetPvsRootLinger =
+            CVarDef.Create("net.pvs_root_linger", 0.5f, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: how many grids go in one game state only because they are joined to one that the client has or gets in
+        /// it, such as docked ships. A client that gets one end of a joint first never repairs it. The ones past this come
+        /// as they otherwise would, and their joints stay broken on that client until they are made again. 0 turns it off.
+        /// </summary>
+        public static readonly CVarDef<int> NetPvsJoinedMax =
+            CVarDef.Create("net.pvs_joined_max", 64, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
         /// Lupine: the most a client gets when it asks for a larger <see cref="NetPVSEntityBudget"/> or
         /// <see cref="NetPVSEntityEnterBudget"/>, which are its own settings. 0 gives it what it asks for.
         /// </summary>

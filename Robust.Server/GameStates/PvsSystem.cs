@@ -198,6 +198,8 @@ internal sealed partial class PvsSystem : EntitySystem
         Subs.CVar(_configManager, CVars.NetPvsReliableSize, v => _reliableSize = v, true); // Lupine
         Subs.CVar(_configManager, CVars.NetPvsUnackedEnterBudget, v => _unackedEnterBudget = v, true);
         Subs.CVar(_configManager, CVars.NetPvsForcedBudget, v => _forcedBudget = v, true); // Lupine
+        Subs.CVar(_configManager, CVars.NetPvsRootLinger, v => _rootLingerTicks = SecondsToTicks(v), true); // Lupine
+        Subs.CVar(_configManager, CVars.NetPvsJoinedMax, v => _joinedMax = Math.Max(0, v), true); // Lupine
         Subs.CVar(_configManager, CVars.NetPvsClientBudgetMax, v => _clientBudgetMax = v, true); // Lupine
         Subs.CVar(_configManager, CVars.NetPvsAckTimeout, v => _ackTimeout = v, true); // Lupine
         Subs.CVar(_configManager, CVars.NetPvsAsync, OnAsyncChanged, true);
@@ -423,6 +425,7 @@ internal sealed partial class PvsSystem : EntitySystem
         AddPvsChunks(session);
 
         AddJoinedGrids(session, session.FromTick); // Lupine: with what came in since the force-send lists
+        AddJoinedPartners(session, session.FromTick);
 
 #if DEBUG
         VerifySessionData(session);

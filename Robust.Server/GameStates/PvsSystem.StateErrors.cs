@@ -281,6 +281,6 @@ internal sealed partial class PvsSystem
 
         // The client still needs the deletions since its last ack, unless it is due a full state.
         if (!session.RequestedFull && !IsLeaveListLost(session))
-            InterlockedHelper.Min(ref _oldestAck, session.FromTick.Value);
+            InterlockedHelper.Min(ref _oldestAck, GetOldestNeeded(session));
     }
 }

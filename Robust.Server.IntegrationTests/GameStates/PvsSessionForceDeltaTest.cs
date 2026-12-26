@@ -43,6 +43,7 @@ public sealed class PvsSessionForceDeltaTest : RobustIntegrationTest
         {
             confMan.SetCVar(CVars.NetPVS, true);
             confMan.SetCVar(CVars.NetPvsForceDelta, true);
+            confMan.SetCVar(CVars.NetPvsRootLinger, 0f);
             confMan.SetCVar(CVars.NetPvsSessionForceDelta, true);
             confMan.SetCVar(CVars.NetPvsEvictSeconds, 10f / tickRate);
             confMan.SetCVar(CVars.NetPvsEvictInterval, 1f / tickRate);
