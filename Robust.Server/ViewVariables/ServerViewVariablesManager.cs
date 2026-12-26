@@ -17,7 +17,7 @@ using Robust.Shared.ViewVariables;
 
 namespace Robust.Server.ViewVariables
 {
-    internal sealed partial class ServerViewVariablesManager : ViewVariablesManager, IServerViewVariablesInternal
+    internal sealed partial class ServerViewVariablesManager : ViewVariablesManager, IServerViewVariablesInternal, IServerViewVariablesManager
     {
         [Dependency] private INetManager _netManager = default!;
         [Dependency] private IEntityManager _entityManager = default!;
@@ -95,7 +95,9 @@ namespace Robust.Server.ViewVariables
                     return;
                 }
 
-                session.Modify(message.PropertyIndex, value);
+                var report = BeforeWindowWrite(message.MsgChannel, session, message.PropertyIndex);
+                if (session.Modify(message.PropertyIndex, value))
+                    report?.Invoke(value);
             }
             catch (ArgumentOutOfRangeException)
             {
@@ -137,7 +139,8 @@ namespace Robust.Server.ViewVariables
             }
 
             object theObject;
-            Action<object>? objectChangeDelegate = null;
+            Func<object, bool>? objectChangeDelegate = null;
+            string objectPath;
 
             switch (message.Selector)
             {
@@ -154,6 +157,7 @@ namespace Robust.Server.ViewVariables
                     }
 
                     theObject = component;
+                    objectPath = $"/entity/{entity}/{_entityManager.ComponentFactory.GetComponentName(compType)}";
                     break;
                 }
                 case ViewVariablesEntitySelector entitySelector:
@@ -167,6 +171,7 @@ namespace Robust.Server.ViewVariables
                     }
 
                     theObject = entitySelector.Entity;
+                    objectPath = $"/entity/{entity}";
                     break;
                 }
                 case ViewVariablesSessionRelativeSelector sessionRelativeSelector:
@@ -207,6 +212,7 @@ namespace Robust.Server.ViewVariables
                     }
 
                     theObject = value;
+                    objectPath = relSession.PathTo(sessionRelativeSelector.PropertyIndex);
                     objectChangeDelegate = obj => relSession.Modify(sessionRelativeSelector.PropertyIndex, obj);
                     break;
                 }
@@ -220,6 +226,7 @@ namespace Robust.Server.ViewVariables
                     }
 
                     theObject = _dependencyCollection.ResolveType(type);
+                    objectPath = $"/ioc/{type.Name}";
                     break;
                 }
                 case ViewVariablesEntitySystemSelector esSelector:
@@ -232,6 +239,7 @@ namespace Robust.Server.ViewVariables
                     }
 
                     theObject = _entityManager.EntitySysManager.GetEntitySystem(type);
+                    objectPath = $"/system/{type.Name}";
                     break;
                 }
                 case ViewVariablesPathSelector paSelector:
@@ -243,6 +251,7 @@ namespace Robust.Server.ViewVariables
                     }
 
                     theObject = obj;
+                    objectPath = paSelector.Path;
                     break;
                 }
                 default:
@@ -252,7 +261,7 @@ namespace Robust.Server.ViewVariables
 
             var sessionId = _nextSessionId++;
             var session = new ViewVariablesSession(message.MsgChannel.UserId, theObject, objectChangeDelegate, sessionId, this,
-                _robustSerializer, _entityManager, Sawmill);
+                _robustSerializer, _entityManager, Sawmill, objectPath);
 
             _sessions.Add(sessionId, session);
             _users.GetOrNew(session.PlayerUser).Add(sessionId);

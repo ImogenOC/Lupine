@@ -165,7 +165,10 @@ internal abstract partial class ViewVariablesManager
                     setter?.Invoke(obj, new[] {value}.Concat(p).ToArray());
             }
 
-            return new ViewVariablesFakePath(Get, Set, null, getter?.ReturnType ?? setter!.GetParameters()[0].ParameterType);
+            // Lupine: without a setter where writing does nothing.
+            Action<object?>? set = p != null && setter != null && access == VVAccess.ReadWrite ? Set : null;
+
+            return new ViewVariablesFakePath(Get, set, null, getter?.ReturnType ?? setter!.GetParameters()[0].ParameterType);
         }
 
         // No indexer.

@@ -31,7 +31,8 @@ public sealed class ViewVariablesInvokeCommand : ViewVariablesBaseCommand
             path = path[2..];
         }
 
-        var obj = _vvm.InvokePath(path, arguments);
+        // Lupine: say who invoked it.
+        var obj = ((ViewVariablesManager) _vvm).InvokePath(path, arguments, shell.Player?.Channel);
         shell.WriteLine(obj?.ToString() ?? "null");
     }
 }

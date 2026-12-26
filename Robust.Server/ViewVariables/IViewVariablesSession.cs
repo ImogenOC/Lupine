@@ -12,6 +12,10 @@ namespace Robust.Server.ViewVariables
         object Object { get; }
         uint SessionId { get; }
         Type ObjectType { get; }
-        Action<object>? ObjectChangeDelegate { get; }
+
+        /// <summary>
+        ///     Writes the object back to the one it was opened from. Returns whether that worked.
+        /// </summary>
+        Func<object, bool>? ObjectChangeDelegate { get; }
     }
 }

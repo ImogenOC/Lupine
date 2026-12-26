@@ -59,6 +59,21 @@ public abstract class ViewVariablesPath
     /// </summary>
     public ViewVariablesComponentPath? ParentComponent;
 
+    /// <summary>
+    ///     Lupine: false if <see cref="Set"/> does nothing, or only changes a copy of a struct.
+    /// </summary>
+    internal virtual bool CanSet => true;
+
+    /// <summary>
+    ///     Lupine: false if <see cref="Invoke"/> does nothing.
+    /// </summary>
+    internal virtual bool CanInvoke => true;
+
+    /// <summary>
+    ///     Lupine: reads the value, or throws where <see cref="Get"/> may return null for one that can't be read.
+    /// </summary>
+    internal virtual object? Read() => Get();
+
     #region Static helper methods
 
     /// <summary>
@@ -115,6 +130,10 @@ internal sealed class ViewVariablesFieldOrPropertyPath : ViewVariablesPath
     private readonly MemberInfo _member;
     private readonly VVAccess? _access;
     public override Type Type => _member.GetUnderlyingType();
+    internal override bool CanSet => _access == VVAccess.ReadWrite && _object is not (null or ValueType);
+    internal override bool CanInvoke => false;
+
+    internal override object? Read() => _member.GetValue(_object!);
 
     public override object? Get()
     {
@@ -171,6 +190,8 @@ internal sealed class ViewVariablesMethodPath : ViewVariablesPath
     private readonly VVAccess? _access;
     public override Type Type => typeof(void);
     public override Type InvokeReturnType => _method.ReturnType;
+    internal override bool CanSet => false;
+    internal override bool CanInvoke => _access == VVAccess.ReadWrite && _object != null;
 
     public override object? Get() => null;
 
@@ -216,6 +237,10 @@ internal sealed class ViewVariablesIndexedPath : ViewVariablesPath
     private readonly object?[] _index;
     private readonly VVAccess? _access;
     public override Type Type => _indexer.GetUnderlyingType();
+    internal override bool CanSet => _access == VVAccess.ReadWrite && _object is not (null or ValueType);
+    internal override bool CanInvoke => false;
+
+    internal override object? Read() => _indexer.GetValue(_object, _index);
 
     public override object? Get()
     {
@@ -253,6 +278,8 @@ public sealed class ViewVariablesInstancePath : ViewVariablesPath
     private readonly object? _object;
 
     public override Type Type => _object?.GetType() ?? typeof(void);
+    internal override bool CanSet => false;
+    internal override bool CanInvoke => false;
 
     public override object? Get() => _object;
 
@@ -268,6 +295,8 @@ public sealed class ViewVariablesComponentPath : ViewVariablesPath
     public readonly IComponent Component;
     public readonly EntityUid Owner;
     public override Type Type => Component?.GetType() ?? typeof(void);
+    internal override bool CanSet => false;
+    internal override bool CanInvoke => false;
 
     public ViewVariablesComponentPath(IComponent component, EntityUid owner)
     {
@@ -316,6 +345,10 @@ public sealed class ViewVariablesFakePath : ViewVariablesPath
     public override Type[] InvokeParameterTypes { get; }
     public override uint InvokeOptionalParameters { get; }
     public override Type InvokeReturnType { get; }
+    internal override bool CanSet => _setter != null;
+    internal override bool CanInvoke => _invoker != null;
+
+    internal override object? Read() => (_getter ?? throw new InvalidOperationException("The path has no getter.")).Invoke();
 
     public override object? Get()
     {

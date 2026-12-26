@@ -164,6 +164,13 @@ namespace Robust.Server.ViewVariables.Traits
             }
         }
 
+        public override MemberInfo? GetMember(object property)
+        {
+            return property is ViewVariablesMemberSelector { Index: >= 0 } selector && selector.Index < _members.Count
+                ? _members[selector.Index]
+                : null;
+        }
+
         public override bool TryModifyProperty(object[] property, object value)
         {
             if (!(property[0] is ViewVariablesMemberSelector selector))
@@ -184,7 +191,9 @@ namespace Robust.Server.ViewVariables.Traits
                     try
                     {
                         propertyInfo.GetSetMethod(true)!.Invoke(Session.Object, new[] {value});
-                        return true;
+
+                        // A property set on a struct is never written back to where the struct came from.
+                        return !Session.ObjectType.IsValueType;
                     }
                     catch (Exception e)
                     {
@@ -197,9 +206,10 @@ namespace Robust.Server.ViewVariables.Traits
                     try
                     {
                         field.SetValue(Session.Object, value);
-                        Session.ObjectChangeDelegate?.Invoke(Session.Object);
+                        var writtenBack = Session.ObjectChangeDelegate?.Invoke(Session.Object) ?? false;
 
-                        return true;
+                        // Without that, only this copy of a struct has changed.
+                        return writtenBack || !Session.ObjectType.IsValueType;
                     }
                     catch (Exception e)
                     {

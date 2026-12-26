@@ -76,6 +76,7 @@ namespace Robust.Server
             deps.Register<ITileDefinitionManager, TileDefinitionManager>();
             deps.Register<IViewVariablesManager, ServerViewVariablesManager>();
             deps.Register<IServerViewVariablesInternal, ServerViewVariablesManager>();
+            deps.Register<IServerViewVariablesManager, ServerViewVariablesManager>();
             deps.Register<IWatchdogApi, WatchdogApi>();
             deps.Register<IWatchdogApiInternal, WatchdogApi>();
             deps.Register<IScriptHost, ScriptHost>();

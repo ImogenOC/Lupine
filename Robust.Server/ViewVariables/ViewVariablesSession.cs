@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text;
 using Robust.Server.ViewVariables.Traits;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Log;
@@ -22,7 +24,12 @@ namespace Robust.Server.ViewVariables
         public object Object { get; }
         public uint SessionId { get; }
         public Type ObjectType { get; }
-        public Action<object>? ObjectChangeDelegate { get; }
+        public Func<object, bool>? ObjectChangeDelegate { get; }
+
+        /// <summary>
+        ///     Where the object was found, as a VV path where it has one.
+        /// </summary>
+        public string Path { get; }
 
         /// <param name="playerUser">The session ID of the player who opened this session.</param>
         /// <param name="o">The object we represent.</param>
@@ -30,8 +37,9 @@ namespace Robust.Server.ViewVariables
         ///     The session ID for this session. This is what the server and client use to talk about this session.
         /// </param>
         /// <param name="host">The view variables host owning this session.</param>
-        public ViewVariablesSession(NetUserId playerUser, object o, Action<object>? objectChangeDelegate, uint sessionId, IServerViewVariablesInternal host,
-            IRobustSerializer robustSerializer, IEntityManager entMan, ISawmill logger)
+        /// <param name="path">Where the object was found.</param>
+        public ViewVariablesSession(NetUserId playerUser, object o, Func<object, bool>? objectChangeDelegate, uint sessionId, IServerViewVariablesInternal host,
+            IRobustSerializer robustSerializer, IEntityManager entMan, ISawmill logger, string path)
         {
             PlayerUser = playerUser;
             Object = o;
@@ -42,6 +50,7 @@ namespace Robust.Server.ViewVariables
             RobustSerializer = robustSerializer;
             EntityManager = entMan;
             _logger = logger;
+            Path = path;
 
             var traitIds = Host.TraitIdsFor(ObjectType);
             if (traitIds.Contains(ViewVariablesTraits.Members))
@@ -88,12 +97,16 @@ namespace Robust.Server.ViewVariables
             return null;
         }
 
-        public void Modify(object[] propertyIndex, object value)
+        /// <returns>Whether the change was made, and not only to a copy of a struct.</returns>
+        public bool Modify(object[] propertyIndex, object value)
         {
+            var modified = false;
+
             foreach (var trait in _traits)
             {
                 if (trait.TryModifyProperty(propertyIndex, value))
                 {
+                    modified = true;
                     break;
                 }
             }
@@ -102,6 +115,46 @@ namespace Robust.Server.ViewVariables
             // Does not work for nested objects.
             if (Object is Component { NetSyncEnabled: true } comp)
                 EntityManager.Dirty(comp.Owner, comp);
+
+            return modified;
+        }
+
+        /// <summary>
+        ///     Finds the member that <see cref="Modify"/> would change, or null if there is none.
+        /// </summary>
+        public MemberInfo? GetMember(object[] propertyIndex)
+        {
+            if (propertyIndex.Length == 0)
+                return null;
+
+            foreach (var trait in _traits)
+            {
+                if (trait.GetMember(propertyIndex[0]) is {} member)
+                    return member;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        ///     Extends <see cref="Path"/> to an object relative to this one.
+        /// </summary>
+        public string PathTo(object[] propertyIndex)
+        {
+            var path = new StringBuilder(Path);
+            foreach (var selector in propertyIndex)
+            {
+                path.Append(selector switch
+                {
+                    ViewVariablesMemberSelector => $"/{GetMember(propertyIndex)?.Name}",
+                    ViewVariablesEnumerableIndexSelector item => $"[{item.Index}]",
+                    ViewVariablesSelectorKeyValuePair pair => pair.Key ? "/Key" : "/Value",
+                    ViewVariablesTupleIndexSelector item => $"/Item{item.Index + 1}",
+                    _ => string.Empty,
+                });
+            }
+
+            return path.ToString();
         }
 
         public bool TryGetRelativeObject(object[] propertyIndex, out object? value)

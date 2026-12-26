@@ -65,11 +65,32 @@ internal abstract partial class ViewVariablesManager : IViewVariablesManager, IP
 
     public void WritePath(string path, string value)
     {
-        var resPath = ResolvePath(path);
-        resPath?.Set(DeserializeValue(resPath.Type, value));
+        WritePath(path, value, null);
+    }
+
+    /// <summary>
+    ///     Lupine: <see cref="WritePath(string,string)"/> on behalf of a client, or of nobody if null.
+    /// </summary>
+    internal void WritePath(string path, string value, INetChannel? user)
+    {
+        if (ResolvePath(path) is not {} resPath)
+            return;
+
+        var newValue = DeserializeValue(resPath.Type, value);
+        var report = BeforePathWrite(user, path, resPath);
+        resPath.Set(newValue);
+        report?.Invoke(newValue);
     }
 
     public object? InvokePath(string path, string arguments)
+    {
+        return InvokePath(path, arguments, null);
+    }
+
+    /// <summary>
+    ///     Lupine: <see cref="InvokePath(string,string)"/> on behalf of a client, or of nobody if null.
+    /// </summary>
+    internal object? InvokePath(string path, string arguments, INetChannel? user)
     {
         var resPath = ResolvePath(path);
 
@@ -81,8 +102,22 @@ internal abstract partial class ViewVariablesManager : IViewVariablesManager, IP
         var desArgs =
             DeserializeArguments(resPath.InvokeParameterTypes, (int)resPath.InvokeOptionalParameters, args);
 
-        return resPath.Invoke(desArgs);
+        var report = BeforePathInvoke(user, path, resPath, arguments);
+        var result = resPath.Invoke(desArgs);
+        report?.Invoke();
+        return result;
     }
+
+    /// <summary>
+    ///     Lupine: called before a path is written. What it returns is called with the value given, once the write has
+    ///     succeeded.
+    /// </summary>
+    protected virtual Action<object?>? BeforePathWrite(INetChannel? user, string path, ViewVariablesPath target) => null;
+
+    /// <summary>
+    ///     Lupine: called before a path is invoked. What it returns is called once the invocation has succeeded.
+    /// </summary>
+    protected virtual Action? BeforePathInvoke(INetChannel? user, string path, ViewVariablesPath target, string arguments) => null;
 
     /// <summary>
     ///     Figures out which VV traits an object type has. This method is in shared so the client and server agree on this mess.
