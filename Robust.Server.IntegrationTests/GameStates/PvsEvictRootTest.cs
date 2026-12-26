@@ -68,12 +68,12 @@ public sealed class PvsEvictRootTest : RobustIntegrationTest
                     if (random.Next(200) == 0)
                         entMan.SetLifeStage(meta, EntityLifeStage.Terminating);
 
-                    // Never sent, sent before, already evicted, or in this tick's state.
+                    // Never sent, sent before, already evicted, or in this tick's or the last one's state.
                     var entry = random.Next(8) switch
                     {
                         < 3 => default,
                         3 => new PvsData { Evicted = new GameTick(1) },
-                        4 => new PvsData { LastSeen = tick },
+                        4 => new PvsData { LastSeen = tick - (uint) random.Next(2) },
                         _ => new PvsData { LastSeen = new GameTick(1), EntityLastAcked = new GameTick(1) },
                     };
 
@@ -150,7 +150,7 @@ public sealed class PvsEvictRootTest : RobustIntegrationTest
                 continue;
 
             var seen = held[child].LastSeen;
-            if (seen != GameTick.Zero && seen != tick)
+            if (seen != GameTick.Zero && seen + 1 < tick)
                 evicted.Add(meta.NetEntity);
 
             Walk(entMan, child, tick, held, evicted);

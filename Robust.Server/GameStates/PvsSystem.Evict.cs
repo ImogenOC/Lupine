@@ -84,9 +84,10 @@ internal sealed partial class PvsSystem
 
         for (var i = 0; i < size; i++)
         {
-            // Never sent to this client, already evicted from it, or a free slot, which is zeroed.
+            // Never sent to this client, already evicted from it, or a free slot, which is zeroed. The last state's entities
+            // stay as well; see EvictDescendants.
             ref var entry = ref data[i];
-            if (entry.LastSeen == GameTick.Zero || entry.LastSeen == tick)
+            if (entry.LastSeen == GameTick.Zero || entry.LastSeen + 1 >= tick)
                 continue;
 
             ref var meta = ref _metadataMemory.GetRef(i);
@@ -201,9 +202,11 @@ internal sealed partial class PvsSystem
                 stack.Push(childXform);
 
                 // Never sent to this client, or already evicted from it. Or in the state being built: the sweep runs after
-                // the send set, so an entity just reparented under a stale parent is in view and stays.
+                // the send set, so an entity just reparented under a stale parent is in view and stays. Or in the last
+                // state, without the root: it came under the root since, so the client has it somewhere else and doesn't
+                // lose it with the root. That is a player who is back already, whose body was deleted for good.
                 ref var data = ref session.DataMemory.GetRef(meta.PvsData.Index);
-                if (data.LastSeen == GameTick.Zero || data.LastSeen == tick)
+                if (data.LastSeen == GameTick.Zero || data.LastSeen + 1 >= tick)
                     continue;
 
                 session.Evicted.Add((meta.NetEntity, tick));
