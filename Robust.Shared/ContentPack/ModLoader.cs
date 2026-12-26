@@ -100,10 +100,12 @@ namespace Robust.Shared.ContentPack
             Sawmill.Debug("LOADING modules");
             var files = new Dictionary<string, (ResPath Path, MemoryStream data, string[] references)>(StringComparer.OrdinalIgnoreCase);
 
+            using var heldFiles = new HeldFiles(); // Lupine
+
             // Find all modules we want to load.
             foreach (var fullPath in paths)
             {
-                using var asmFile = _res.ContentFileRead(fullPath);
+                using var asmFile = TryHoldModule(heldFiles, fullPath) ?? _res.ContentFileRead(fullPath); // Lupine
                 var ms = new MemoryStream();
                 asmFile.CopyTo(ms);
 
@@ -170,6 +172,10 @@ namespace Robust.Shared.ContentPack
                     if (!_sandboxingEnabled && _res.TryGetDiskFilePath(path, out var diskPath))
                     {
                         LoadGameAssembly(diskPath, skipVerify: true);
+                    }
+                    else if (heldFiles.TryGetPath(path, out var heldPath)) // Lupine
+                    {
+                        LoadHeldAssembly(heldPath, memory);
                     }
                     else
                     {
@@ -262,8 +268,20 @@ namespace Robust.Shared.ContentPack
             if (!skipVerify && _sandboxingEnabled)
             {
                 // Make sure to load the same data that gets checked.
-                using var data = new MemoryStream(File.ReadAllBytes(diskPath));
-                LoadGameAssembly(data);
+                // Lupine: kept open for the case without a load context.
+                using var file = OpenHeld(diskPath);
+                using var data = file.CopyToMemoryStream();
+
+                if (_useLoadContext)
+                {
+                    LoadGameAssembly(data);
+                    return;
+                }
+
+                if (!MakeTypeChecker().CheckAssembly(data))
+                    throw new TypeCheckFailedException();
+
+                LoadHeldAssembly(diskPath, data);
                 return;
             }
 
