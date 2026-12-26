@@ -90,6 +90,58 @@ internal sealed class ViewVariablesChangedTest : RobustIntegrationTest
     }
 
     [Test]
+    public async Task ReadOnlyMemberIsRefused()
+    {
+        await using var pair = await Start();
+        var (session, members) = await OpenWindow(new ViewVariablesComponentSelector(
+            _server.EntMan.GetNetEntity(_uid), typeof(ViewVariablesChangedTestComponent).FullName!));
+
+        await WindowSet(session, members, nameof(Comp.ReadOnly), 5);
+        Assert.That(Comp.ReadOnly, Is.Zero);
+        Assert.That(_changes, Is.Empty);
+
+        // The window can edit the fields of a struct in a read-only member.
+        var (inner, innerMembers) = await OpenWindow(Relative(session, members[nameof(Comp.ReadOnlyStruct)]));
+        await WindowSet(inner, innerMembers, nameof(ViewVariablesChangedTestStruct.Field), 7);
+        Assert.That(Comp.ReadOnlyStruct.Field, Is.EqualTo(7));
+        AssertChange($"{CompPath}/ReadOnlyStruct/Field", "0", "7");
+    }
+
+    [Test]
+    public async Task LostPermissionClosesWindows([Values] bool write)
+    {
+        await using var pair = await Start();
+        var selector = new ViewVariablesComponentSelector(
+            _server.EntMan.GetNetEntity(_uid), typeof(ViewVariablesChangedTestComponent).FullName!);
+        var (session, members) = await OpenWindow(selector);
+        var (other, _) = await OpenWindow(selector);
+
+        await _server.WaitPost(() =>
+            _server.ResolveDependency<IConGroupController>().Implementation = Permissions(false));
+
+        Task<ViewVariablesBlob>? data = null;
+        if (write)
+        {
+            await WindowSet(session, members, nameof(Comp.Number), 5);
+        }
+        else
+        {
+            await _client.WaitPost(() => data = _client.ResolveDependency<IClientViewVariablesManagerInternal>()
+                .RequestData(session, new ViewVariablesRequestMembers()));
+            await RunTicksSync(_server, _client, 10);
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Comp.Number, Is.EqualTo(1));
+            Assert.That(_changes, Is.Empty);
+            Assert.That(data?.IsCompleted, Is.Not.True);
+            Assert.That(session.Closed);
+            Assert.That(other.Closed);
+        });
+    }
+
+    [Test]
     public async Task PathWrite()
     {
         await using var pair = await Start();
@@ -307,6 +359,9 @@ public sealed partial class ViewVariablesChangedTestComponent : Component
 
     [ViewVariables]
     public int ReadOnly;
+
+    [ViewVariables]
+    public ViewVariablesChangedTestStruct ReadOnlyStruct;
 
     public int Hidden;
 

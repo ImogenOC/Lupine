@@ -85,6 +85,14 @@ namespace Robust.Server.ViewVariables
                 return;
             }
 
+            if (!CheckStillAllowed(message.MsgChannel))
+                return;
+
+            // Only what the window was told it can edit.
+            if (session.GetMember(message.PropertyIndex) is {} member &&
+                (!ViewVariablesUtility.TryGetViewVariablesAccess(member, out var access) || access != VVAccess.ReadWrite))
+                return;
+
             try
             {
                 var value = message.Value;
@@ -112,6 +120,9 @@ namespace Robust.Server.ViewVariables
                 // TODO: logging?
                 return;
             }
+
+            if (!CheckStillAllowed(message.MsgChannel))
+                return;
 
             var blob = session.DataRequest(message.RequestMeta);
 
@@ -271,6 +282,25 @@ namespace Robust.Server.ViewVariables
             allowMsg.SessionId = session.SessionId;
             _netManager.ServerSendMessage(allowMsg, message.MsgChannel);
 
+        }
+
+        /// <summary>
+        ///     Checks that a client with a session may still use View Variables, and closes all its sessions if not.
+        /// </summary>
+        private bool CheckStillAllowed(INetChannel channel)
+        {
+            if (CheckPermissions(channel, "vv"))
+                return true;
+
+            if (_users.Remove(channel.UserId, out var sessions))
+            {
+                foreach (var id in sessions)
+                {
+                    _closeSession(id, true);
+                }
+            }
+
+            return false;
         }
 
         private void _closeSession(uint sessionId, bool sendMsg)
