@@ -17,7 +17,7 @@ using Robust.Shared.ViewVariables;
 
 namespace Robust.Server.ViewVariables
 {
-    internal sealed partial class ServerViewVariablesManager : ViewVariablesManager, IServerViewVariablesInternal
+    internal sealed partial class ServerViewVariablesManager : ViewVariablesManager, IServerViewVariablesInternal, IServerViewVariablesManager
     {
         [Dependency] private INetManager _netManager = default!;
         [Dependency] private IEntityManager _entityManager = default!;
@@ -85,6 +85,14 @@ namespace Robust.Server.ViewVariables
                 return;
             }
 
+            if (!CheckStillAllowed(message.MsgChannel))
+                return;
+
+            // Only what the window was told it can edit.
+            if (session.GetMember(message.PropertyIndex) is {} member &&
+                (!ViewVariablesUtility.TryGetViewVariablesAccess(member, out var access) || access != VVAccess.ReadWrite))
+                return;
+
             try
             {
                 var value = message.Value;
@@ -95,7 +103,9 @@ namespace Robust.Server.ViewVariables
                     return;
                 }
 
-                session.Modify(message.PropertyIndex, value);
+                var report = BeforeWindowWrite(message.MsgChannel, session, message.PropertyIndex);
+                if (session.Modify(message.PropertyIndex, value))
+                    report?.Invoke(value);
             }
             catch (ArgumentOutOfRangeException)
             {
@@ -110,6 +120,9 @@ namespace Robust.Server.ViewVariables
                 // TODO: logging?
                 return;
             }
+
+            if (!CheckStillAllowed(message.MsgChannel))
+                return;
 
             var blob = session.DataRequest(message.RequestMeta);
 
@@ -137,7 +150,8 @@ namespace Robust.Server.ViewVariables
             }
 
             object theObject;
-            Action<object>? objectChangeDelegate = null;
+            Func<object, bool>? objectChangeDelegate = null;
+            string objectPath;
 
             switch (message.Selector)
             {
@@ -154,6 +168,7 @@ namespace Robust.Server.ViewVariables
                     }
 
                     theObject = component;
+                    objectPath = $"/entity/{entity}/{_entityManager.ComponentFactory.GetComponentName(compType)}";
                     break;
                 }
                 case ViewVariablesEntitySelector entitySelector:
@@ -167,6 +182,7 @@ namespace Robust.Server.ViewVariables
                     }
 
                     theObject = entitySelector.Entity;
+                    objectPath = $"/entity/{entity}";
                     break;
                 }
                 case ViewVariablesSessionRelativeSelector sessionRelativeSelector:
@@ -207,6 +223,7 @@ namespace Robust.Server.ViewVariables
                     }
 
                     theObject = value;
+                    objectPath = relSession.PathTo(sessionRelativeSelector.PropertyIndex);
                     objectChangeDelegate = obj => relSession.Modify(sessionRelativeSelector.PropertyIndex, obj);
                     break;
                 }
@@ -220,6 +237,7 @@ namespace Robust.Server.ViewVariables
                     }
 
                     theObject = _dependencyCollection.ResolveType(type);
+                    objectPath = $"/ioc/{type.Name}";
                     break;
                 }
                 case ViewVariablesEntitySystemSelector esSelector:
@@ -232,6 +250,7 @@ namespace Robust.Server.ViewVariables
                     }
 
                     theObject = _entityManager.EntitySysManager.GetEntitySystem(type);
+                    objectPath = $"/system/{type.Name}";
                     break;
                 }
                 case ViewVariablesPathSelector paSelector:
@@ -243,6 +262,7 @@ namespace Robust.Server.ViewVariables
                     }
 
                     theObject = obj;
+                    objectPath = paSelector.Path;
                     break;
                 }
                 default:
@@ -252,7 +272,7 @@ namespace Robust.Server.ViewVariables
 
             var sessionId = _nextSessionId++;
             var session = new ViewVariablesSession(message.MsgChannel.UserId, theObject, objectChangeDelegate, sessionId, this,
-                _robustSerializer, _entityManager, Sawmill);
+                _robustSerializer, _entityManager, Sawmill, objectPath);
 
             _sessions.Add(sessionId, session);
             _users.GetOrNew(session.PlayerUser).Add(sessionId);
@@ -262,6 +282,25 @@ namespace Robust.Server.ViewVariables
             allowMsg.SessionId = session.SessionId;
             _netManager.ServerSendMessage(allowMsg, message.MsgChannel);
 
+        }
+
+        /// <summary>
+        ///     Checks that a client with a session may still use View Variables, and closes all its sessions if not.
+        /// </summary>
+        private bool CheckStillAllowed(INetChannel channel)
+        {
+            if (CheckPermissions(channel, "vv"))
+                return true;
+
+            if (_users.Remove(channel.UserId, out var sessions))
+            {
+                foreach (var id in sessions)
+                {
+                    _closeSession(id, true);
+                }
+            }
+
+            return false;
         }
 
         private void _closeSession(uint sessionId, bool sendMsg)

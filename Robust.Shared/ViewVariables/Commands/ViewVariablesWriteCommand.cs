@@ -30,6 +30,7 @@ public sealed class ViewVariablesWriteCommand : ViewVariablesBaseCommand
             path = path[2..];
         }
 
-        _vvm.WritePath(path, value);
+        // Lupine: say who wrote.
+        ((ViewVariablesManager) _vvm).WritePath(path, value, shell.Player?.Channel);
     }
 }

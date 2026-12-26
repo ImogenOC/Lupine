@@ -184,6 +184,7 @@ internal abstract partial class ViewVariablesManager
         }
 
         var value = req.Value != null ? DeserializeValue(path.Type, req.Value) : null;
+        var report = BeforePathWrite(req.MsgChannel, req.Path, path);
 
         try
         {
@@ -199,6 +200,7 @@ internal abstract partial class ViewVariablesManager
         }
 
         SendMessage(new MsgViewVariablesWritePathRes(req), req.MsgChannel);
+        report?.Invoke(value);
     }
 
     private async void InvokeRemotePathRequest(MsgViewVariablesInvokePathReq req)
@@ -235,6 +237,7 @@ internal abstract partial class ViewVariablesManager
 
         var args = req.Value != null ? ParseArguments(req.Value) : Array.Empty<string>();
         var desArgs = DeserializeArguments(path.InvokeParameterTypes, (int)path.InvokeOptionalParameters, args);
+        var report = BeforePathInvoke(req.MsgChannel, req.Path, path, req.Value ?? string.Empty);
         object? value;
 
         try
@@ -265,6 +268,7 @@ internal abstract partial class ViewVariablesManager
         {
             Response = new []{val},
         }, req.MsgChannel);
+        report?.Invoke();
     }
 
     private async void ListRemotePathRequest(MsgViewVariablesListPathReq req)

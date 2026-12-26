@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using Robust.Server.ViewVariables.Traits;
 using Robust.Shared.Audio;
@@ -83,6 +84,15 @@ namespace Robust.Server.ViewVariables
         public virtual bool TryModifyProperty(object[] property, object value)
         {
             return false;
+        }
+
+        /// <summary>
+        ///     Gets the member that <see cref="TryModifyProperty"/> would change, or null if this trait has none.
+        /// </summary>
+        /// <param name="property">The first element of a property index list.</param>
+        public virtual MemberInfo? GetMember(object property)
+        {
+            return null;
         }
 
         /// <summary>
