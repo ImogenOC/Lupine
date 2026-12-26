@@ -73,7 +73,7 @@ internal sealed partial class PvsSystem
             {
                 AddForcedEntity(session, ref ent, fromTick); // Lupine: within net.pvs_forced_budget
                 if (_forceDelta)
-                    NoteForcedResult(session, ent.Ptr, curTick);
+                    NoteForcedResult(session, ent, curTick);
             }
         }
 
@@ -86,6 +86,7 @@ internal sealed partial class PvsSystem
 
         // Lupine: per-session force-send lists, with net.pvs_session_force_delta; see PvsSystem.SessionForceDelta.cs.
         AddSessionForced(session, fromTick, mask);
+        AddWaitingGrids(session, fromTick); // Lupine
     }
 
     private int RaiseExpandEvent(PvsSession session, GameTick fromTick)

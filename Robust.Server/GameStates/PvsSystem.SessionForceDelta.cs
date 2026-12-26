@@ -81,7 +81,7 @@ internal sealed partial class PvsSystem
                     continue;
 
                 AddSessionForcedEntity(session, ent.Uid, fromTick, mask);
-                NoteForcedResult(session, ent.Ptr, cur);
+                NoteForcedResult(session, ent, cur);
             }
 
             return;
@@ -95,7 +95,7 @@ internal sealed partial class PvsSystem
 
         foreach (var ent in session.ForceCache)
         {
-            NoteForcedResult(session, ent.Ptr, cur);
+            NoteForcedResult(session, ent, cur);
         }
     }
 

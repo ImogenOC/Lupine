@@ -150,7 +150,7 @@ internal sealed partial class PvsSystem
                 continue;
 
             AddForcedEntity(session, ref entry.Ent, fromTick); // Lupine: within net.pvs_forced_budget
-            NoteForcedResult(session, entry.Ent.Ptr, cur);
+            NoteForcedResult(session, entry.Ent, cur);
         }
 
         // A held entity that is re-sent after a quiet spell looks like one entering view. Only count the new ones
@@ -162,11 +162,12 @@ internal sealed partial class PvsSystem
 
     /// <summary>
     /// A force-sent entity that did not make it into this state (held back after an eviction) leaves the session
-    /// without the full list until it acks a later state.
+    /// without the full list until it acks a later state. Lupine: except for a waiting grid, which is tried again every
+    /// tick on its own; see PvsSystem.ForcedBudget.cs.
     /// </summary>
-    private void NoteForcedResult(PvsSession session, PvsIndex index, GameTick cur)
+    private void NoteForcedResult(PvsSession session, in PvsChunk.ChunkEntity ent, GameTick cur)
     {
-        if (session.DataMemory.GetRef(index.Index).LastSeen != cur)
+        if (session.DataMemory.GetRef(ent.Ptr.Index).LastSeen != cur && !session.ForceWaiting.Contains(ent.Uid))
             session.ForceIncomplete = cur;
     }
 

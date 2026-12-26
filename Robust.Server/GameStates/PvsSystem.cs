@@ -422,6 +422,8 @@ internal sealed partial class PvsSystem : EntitySystem
         // Process all entities in visible PVS chunks
         AddPvsChunks(session);
 
+        AddJoinedGrids(session, session.FromTick); // Lupine: with what came in since the force-send lists
+
 #if DEBUG
         VerifySessionData(session);
 #endif

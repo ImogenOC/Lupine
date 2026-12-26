@@ -421,7 +421,7 @@ namespace Robust.Shared
         /// one a second. Each one builds everything in view from nothing and holds up the game thread. 0 turns this off.
         /// </summary>
         public static readonly CVarDef<int> NetPvsFullStateLimit =
-            CVarDef.Create("net.pvs_full_state_limit", 5, CVar.ARCHIVE | CVar.SERVERONLY);
+            CVarDef.Create("net.pvs_full_state_limit", 8, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
         /// Lupine: see <see cref="NetPvsFullStateLimit"/>.
@@ -549,8 +549,8 @@ namespace Robust.Shared
         /// Lupine: how much of the force-sent grids that a client doesn't have yet goes in one game state. Each grid counts
         /// as one, plus one for each of its map chunks. A client that joins, asks for a full state or enters another solar
         /// system was sent all of them at once, and the tick waited for that one state. Now they follow over the next
-        /// states, except the maps, the grids that hold the client's viewers or an override, and those in view, which
-        /// go as before. 0 sends all of them at once.
+        /// states, nearest first, except the maps, the grids that hold the client's viewers or an override, those in view,
+        /// and those joined to something the client has, which go as before. 0 sends all of them at once.
         /// </summary>
         public static readonly CVarDef<int> NetPvsForcedBudget =
             CVarDef.Create("net.pvs_forced_budget", 250, CVar.ARCHIVE | CVar.SERVERONLY);

@@ -252,7 +252,7 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     public readonly Stack<TransformComponent> EvictStack = new();
 
     /// <summary>
-    /// Last tick whose state left out a force-sent entity. Until the client acks a later state it may not hold the
+    /// Last tick whose state left out a force-sent entity that isn't in <see cref="ForceWaiting"/>. Until the client acks a later state it may not hold the
     /// whole force-send list, so it takes the full walk; see PvsSystem.ForceDelta.cs.
     /// </summary>
     public GameTick ForceIncomplete;
@@ -268,6 +268,23 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     /// PvsSystem.ForcedBudget.cs.
     /// </summary>
     public int ForcedBudget;
+
+    /// <summary>
+    /// Lupine: force-sent grids that the client isn't known to have yet, those already sent but not acked included.
+    /// </summary>
+    public readonly HashSet<EntityUid> ForceWaiting = new();
+
+    /// <summary>Lupine: grids near any of this session's viewers this tick, whether or not they have PVS chunks.</summary>
+    public readonly HashSet<EntityUid> ViewGrids = new();
+
+    /// <summary>Lupine: scratch collections for <see cref="ForceWaiting"/>.</summary>
+    public readonly List<(float Distance, EntityUid Uid)> ForceQueue = new();
+
+    /// <inheritdoc cref="ForceQueue"/>
+    public readonly HashSet<EntityUid> JoinedSet = new();
+
+    /// <inheritdoc cref="ForceQueue"/>
+    public readonly Stack<EntityUid> JoinedStack = new();
 
     /// <summary>
     /// Lupine: scratch list for the grids near one of this session's viewers, so sessions can gather chunks in
