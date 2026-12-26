@@ -68,7 +68,6 @@ namespace Robust.Shared.GameObjects
         [ViewVariables]
         private readonly List<Type> _extraLoadedTypes = new();
 
-        private readonly Stopwatch _stopwatch = new();
 
         private bool _initialized;
 
@@ -240,6 +239,7 @@ namespace Robust.Shared.GameObjects
                     return new UpdateReg
                     {
                         System = s,
+                        EntitySystem = s as EntitySystem,
                         ProfileName = profileName,
                         Monitor = _tickUsageHistogram.WithLabels(profileName),
                         Allocated = _allocatedBytes.WithLabels(profileName)
@@ -343,24 +343,37 @@ namespace Robust.Shared.GameObjects
         /// <inheritdoc />
         public void TickUpdate(float frameTime, bool noPredictions)
         {
+            // Lupine: this loop runs over a thousand systems, most of which have next to nothing to do. The time one ends
+            // at is the time the next one starts at, so the clock is only read once for each.
             var sampleAllocations = SampleAllocations;
+            var metrics = MetricsEnabled;
+            var profiling = _profManager.IsEnabled || _profManager.IsTracyEnabled;
+            var start = metrics ? Stopwatch.GetTimestamp() : 0;
 
-            foreach (var updReg in _updateOrder)
+            foreach (ref readonly var updReg in _updateOrder.AsSpan())
             {
                 if (noPredictions && !updReg.System.UpdatesOutsidePrediction)
                     continue;
 
                 var allocated = sampleAllocations ? GC.GetAllocatedBytesForCurrentThread() : 0;
 
-                if (MetricsEnabled)
-                {
-                    _stopwatch.Restart();
-                }
 #if EXCEPTION_TOLERANCE
                 try
                 {
 #endif
-                    using (_profManager.Value(updReg.ProfileName))
+                    if (profiling)
+                    {
+                        using (_profManager.Value(updReg.ProfileName))
+                        {
+                            updReg.System.Update(frameTime);
+                        }
+                    }
+                    else if (updReg.EntitySystem is { } system)
+                    {
+                        // With this many classes behind it, a call through the interface has to look the method up.
+                        system.Update(frameTime);
+                    }
+                    else
                     {
                         updReg.System.Update(frameTime);
                     }
@@ -372,9 +385,11 @@ namespace Robust.Shared.GameObjects
                 }
 #endif
 
-                if (MetricsEnabled)
+                if (metrics)
                 {
-                    updReg.Monitor.Observe(_stopwatch.Elapsed.TotalSeconds);
+                    var end = Stopwatch.GetTimestamp();
+                    updReg.Monitor.Observe(Stopwatch.GetElapsedTime(start, end).TotalSeconds);
+                    start = end;
                 }
 
                 if (sampleAllocations)
@@ -478,6 +493,7 @@ namespace Robust.Shared.GameObjects
         private struct UpdateReg
         {
             [ViewVariables] public IEntitySystem System;
+            public EntitySystem? EntitySystem;
             [ViewVariables] public string ProfileName;
             [ViewVariables] public Histogram.Child Monitor;
             [ViewVariables] public Counter.Child Allocated;
