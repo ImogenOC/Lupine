@@ -67,7 +67,7 @@ public class GridLookupBenchmark
             var size = random.Next(2, 12);
             for (var x = 0; x < size; x++)
             {
-                _maps.SetTile(grid, new Vector2i(x, x), new Tile(1));
+                _maps.SetTile(grid, new Vector2i(0, x), new Tile(1));
                 _maps.SetTile(grid, new Vector2i(x, 0), new Tile(1));
             }
 
@@ -115,6 +115,32 @@ public class GridLookupBenchmark
             _grids.Clear();
             _maps.FindGridsIntersecting(_mapId, Box2.CenteredAround(point, new Vector2(4, 4)), ref _grids, approx: true, includeMap: false);
             count += _grids.Count;
+        }
+
+        return count;
+    }
+
+    /// <summary>With a state the size of the one the physics grid collisions use.</summary>
+    [Benchmark(OperationsPerInvoke = Queries)]
+    public int FindGridsLargeState()
+    {
+        var count = 0;
+        var xforms = _entMan.GetEntityQuery<TransformComponent>();
+        var physics = _entMan.GetEntityQuery<PhysicsComponent>();
+        var fixtures = _entMan.GetEntityQuery<FixturesComponent>();
+        foreach (var point in _points)
+        {
+            var state = (_maps, _lookup, _entMan, _results, Matrix3x2.Identity, Matrix3x2.Identity, xforms, physics, fixtures, Count: 0);
+            _maps.FindGridsIntersecting(_mapId, Box2.CenteredAround(point, new Vector2(4, 4)), ref state,
+                static (EntityUid _, MapGridComponent _, ref (
+                    SharedMapSystem, EntityLookupSystem, IEntityManager, HashSet<EntityUid>, Matrix3x2, Matrix3x2,
+                    EntityQuery<TransformComponent>, EntityQuery<PhysicsComponent>, EntityQuery<FixturesComponent>,
+                    int Count) state) =>
+                {
+                    state.Count++;
+                    return true;
+                }, approx: true, includeMap: false);
+            count += state.Count;
         }
 
         return count;
