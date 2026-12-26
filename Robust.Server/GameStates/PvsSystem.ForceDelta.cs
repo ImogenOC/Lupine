@@ -36,7 +36,11 @@ internal sealed partial class PvsSystem
     /// <summary>Live entities that dropped out of the force-send list this tick.</summary>
     private readonly List<Entity<MetaDataComponent>> _forceDropped = new();
 
-    private void OnForceDeltaChanged(bool value) => _forceDelta = value;
+    private void OnForceDeltaChanged(bool value)
+    {
+        _forceDelta = value;
+        _overridesStale = true; // The held list below is only filled while this is on.
+    }
 
     /// <summary>
     /// Rebuilds the change list for this tick. Runs on the main thread after the force-send cache is rebuilt and
@@ -89,6 +93,35 @@ internal sealed partial class PvsSystem
 
         _forcePrevious.Clear();
         _forcePrevious.UnionWith(_forceOverrideSet);
+    }
+
+    /// <summary>
+    /// Lupine: <see cref="UpdateForceDelta"/> for a tick on which the force-send list is the same as on the last one, so
+    /// nothing joined or dropped out and what is held is the same.
+    /// </summary>
+    private void UpdateForceDeltaChanges()
+    {
+        var cur = _gameTiming.CurTick;
+        var windowStart = cur.Value > DirtyBufferSize ? new GameTick(cur.Value - DirtyBufferSize) : GameTick.Zero;
+
+        _forceRecent.Clear();
+        _forceDropped.Clear();
+
+        foreach (ref var ent in CollectionsMarshal.AsSpan(_cachedForceOverride))
+        {
+            var changed = _metadataMemory.GetRef(ent.Ptr.Index).LastModifiedTick;
+
+            if (_forceJoined.Count > 0 && _forceJoined.TryGetValue(ent.Uid, out var joined))
+            {
+                if (joined <= windowStart)
+                    _forceJoined.Remove(ent.Uid);
+                else if (joined > changed)
+                    changed = joined;
+            }
+
+            if (changed > windowStart)
+                _forceRecent.Add((ent, changed));
+        }
     }
 
     /// <summary>

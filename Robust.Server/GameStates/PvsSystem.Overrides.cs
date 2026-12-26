@@ -180,6 +180,14 @@ internal sealed partial class PvsSystem
 
     private void CacheGlobalOverrides()
     {
+        // Lupine: only when something in the lists changed; see PvsSystem.OverrideCache.cs.
+        if (!AreOverridesStale())
+        {
+            UpdateForceDeltaChanges();
+            VerifyOverrideCache();
+            return;
+        }
+
         _cachedForceOverride.Clear();
         _forceOverrideSet.Clear();
         foreach (var uid in _pvsOverride.ForceSend)
@@ -191,11 +199,15 @@ internal sealed partial class PvsSystem
 
         _cachedGlobalOverride.Clear();
         _globalOverrideSet.Clear();
+        _globalOverrideParents.Clear(); // Lupine
         foreach (var uid in _pvsOverride.GlobalOverride)
         {
             CacheOverrideParents(uid, _cachedGlobalOverride, _globalOverrideSet, out var xform);
+            _globalOverrideParents.Add(uid); // Lupine
             CacheOverrideChildren(xform, _cachedGlobalOverride, _globalOverrideSet);
         }
+
+        OnOverridesCached(); // Lupine
     }
 
     private bool CacheOverrideParents(
@@ -236,6 +248,7 @@ internal sealed partial class PvsSystem
             if (set.Add(child))
                 list.Add(new(child, _metaQuery.GetComponent(child)));
 
+            _globalOverrideParents.Add(child); // Lupine
             CacheOverrideChildren(childXform, list, set);
         }
     }
