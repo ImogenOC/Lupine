@@ -882,6 +882,13 @@ namespace Robust.Shared
             CVarDef.Create("metrics.update_interval", 0f, CVar.SERVERONLY);
 
         /// <summary>
+        /// Lupine: with metrics on, one tick in this many also measures how many bytes each entity system, each part of
+        /// the tick and each phase of the PVS work allocates. 0 turns it off; the other ticks cost nothing extra.
+        /// </summary>
+        public static readonly CVarDef<int> MetricsAllocationSampleInterval =
+            CVarDef.Create("metrics.allocation_sample_interval", 32, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
         /// Enable detailed runtime metrics. Empty to disable.
         /// </summary>
         /// <remarks>

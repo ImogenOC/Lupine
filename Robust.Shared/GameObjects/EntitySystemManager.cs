@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
@@ -57,6 +57,14 @@ namespace Robust.Shared.GameObjects
                 Buckets = Histogram.ExponentialBuckets(0.000_001, 1.5, 25)
             });
 
+        /// <summary>Lupine: only counted on sampled ticks; see <see cref="SampleAllocations"/>.</summary>
+        private static readonly Counter _allocatedBytes = Metrics.CreateCounter("robust_entity_systems_allocated_bytes_total",
+            "Bytes each entity system allocated on the game thread during sampled ticks (divide by robust_allocation_sampled_ticks_total)",
+            new CounterConfiguration
+            {
+                LabelNames = new[] {"system"}
+            });
+
         [ViewVariables]
         private readonly List<Type> _extraLoadedTypes = new();
 
@@ -68,6 +76,15 @@ namespace Robust.Shared.GameObjects
         [ViewVariables] private FrameUpdateReg[] _frameUpdateOrder = Array.Empty<FrameUpdateReg>();
 
         public bool MetricsEnabled { get; set; }
+
+        /// <summary>
+        /// Lupine: whether to count what each system allocates in the coming tick. Set by the server for one tick in
+        /// <see cref="CVars.MetricsAllocationSampleInterval"/>.
+        /// </summary>
+        internal bool SampleAllocations { get; set; }
+
+        /// <summary>Lupine: for tests, the bytes counted for a system so far.</summary>
+        internal static double SystemBytesAllocated(string system) => _allocatedBytes.WithLabels(system).Value;
 
         /// <inheritdoc />
         public event EventHandler<SystemChangedArgs>? SystemLoaded;
@@ -224,7 +241,8 @@ namespace Robust.Shared.GameObjects
                     {
                         System = s,
                         ProfileName = profileName,
-                        Monitor = _tickUsageHistogram.WithLabels(profileName)
+                        Monitor = _tickUsageHistogram.WithLabels(profileName),
+                        Allocated = _allocatedBytes.WithLabels(profileName)
                     };
                 })
                 .ToArray();
@@ -325,10 +343,14 @@ namespace Robust.Shared.GameObjects
         /// <inheritdoc />
         public void TickUpdate(float frameTime, bool noPredictions)
         {
+            var sampleAllocations = SampleAllocations;
+
             foreach (var updReg in _updateOrder)
             {
                 if (noPredictions && !updReg.System.UpdatesOutsidePrediction)
                     continue;
+
+                var allocated = sampleAllocations ? GC.GetAllocatedBytesForCurrentThread() : 0;
 
                 if (MetricsEnabled)
                 {
@@ -354,6 +376,9 @@ namespace Robust.Shared.GameObjects
                 {
                     updReg.Monitor.Observe(_stopwatch.Elapsed.TotalSeconds);
                 }
+
+                if (sampleAllocations)
+                    updReg.Allocated.Inc(GC.GetAllocatedBytesForCurrentThread() - allocated);
             }
         }
 
@@ -455,6 +480,7 @@ namespace Robust.Shared.GameObjects
             [ViewVariables] public IEntitySystem System;
             [ViewVariables] public string ProfileName;
             [ViewVariables] public Histogram.Child Monitor;
+            [ViewVariables] public Counter.Child Allocated;
 
             public override string? ToString()
             {

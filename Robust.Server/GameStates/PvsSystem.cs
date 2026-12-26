@@ -253,6 +253,7 @@ internal sealed partial class PvsSystem : EntitySystem
 
         // Ensure each session has a PvsSession entry before starting any parallel jobs.
         CacheSessionData(players);
+        UpdateAllocationSampling(); // Lupine
         DisconnectSilentClients(); // Lupine
 
         _trafficStats.BeginTick(); // Wolfgate: net stats
