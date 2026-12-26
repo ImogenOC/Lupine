@@ -103,7 +103,8 @@ public sealed class OverlapFast_Test
 
     private static SlimPolygon GetSlim(Random random, Vector2 centre, float size, out Box2 box)
     {
-        box = Box2.CenteredAround(centre, new Vector2(size * (random.NextSingle() + 0.01f), size * (random.NextSingle() + 0.01f)));
+        // Not so thin that its corners round to the same place far from the origin.
+        box = Box2.CenteredAround(centre, new Vector2(0.05f + size * random.NextSingle(), 0.05f + size * random.NextSingle()));
         return random.Next(2) == 0
             ? new SlimPolygon(box)
             : new SlimPolygon(new Box2Rotated(box, GetAngle(random), centre));
