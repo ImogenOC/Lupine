@@ -231,10 +231,22 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     public readonly List<(NetEntity Entity, GameTick Tick)> Evicted = new();
 
     /// <summary>
-    /// Range-limited roots the leave job evicted from this client. Everything the client holds under them is evicted on
-    /// the main thread before the next state is built; see <see cref="PvsSystem.EvictRootDescendants"/>.
+    /// Range-limited roots evicted from this client for the state being built. Everything the client holds under them is evicted on
+    /// the session's thread before its next state is built; see <see cref="PvsSystem.EvictRootDescendants"/>.
     /// </summary>
     public readonly List<NetEntity> EvictedRoots = new();
+
+    /// <summary>
+    /// Lupine: range-limited roots that left this client's view, with the first tick without them, oldest first. The client
+    /// has them until net.pvs_root_linger is over; see PvsSystem.LeftRoots.cs.
+    /// </summary>
+    public readonly Queue<(NetEntity Root, GameTick Left)> LeftRoots = new();
+
+    /// <summary>Lupine: scratch set for what this client still needs of <see cref="LeftRoots"/>.</summary>
+    public readonly HashSet<EntityUid> NeededRoots = new();
+
+    /// <summary>Lupine: the state being built tells the client to delete entities that still exist.</summary>
+    public bool HasNewEvictions;
 
     /// <summary>
     /// First tick at which this client's held entities are swept for eviction again.
@@ -252,16 +264,48 @@ internal sealed class PvsSession(ICommonSession session, ResizableMemoryRegion<P
     public readonly Stack<TransformComponent> EvictStack = new();
 
     /// <summary>
-    /// Last tick whose state left out a force-sent entity. Until the client acks a later state it may not hold the
+    /// Last tick whose state left out a force-sent entity that isn't in <see cref="ForceWaiting"/>. Until the client acks a later state it may not hold the
     /// whole force-send list, so it takes the full walk; see PvsSystem.ForceDelta.cs.
     /// </summary>
     public GameTick ForceIncomplete;
 
     /// <summary>
     /// Lupine: stopwatch ticks this session's state took to build and serialise last tick, so the next tick starts the
-    /// most expensive sessions first; see PvsSystem.MainThread.cs.
+    /// most expensive sessions first; see PvsSystem.MainThread.cs. The highest value before a full state.
     /// </summary>
-    public long SerializeCost;
+    public long SerializeCost = long.MaxValue;
+
+    /// <summary>
+    /// Lupine: what is left of <see cref="CVars.NetPvsForcedBudget"/> for the state being built; see
+    /// PvsSystem.ForcedBudget.cs.
+    /// </summary>
+    public int ForcedBudget;
+
+    /// <summary>
+    /// Lupine: force-sent grids that the client isn't known to have yet, those already sent but not acked included.
+    /// </summary>
+    public readonly HashSet<EntityUid> ForceWaiting = new();
+
+    /// <summary>Lupine: grids near any of this session's viewers this tick, whether or not they have PVS chunks.</summary>
+    public readonly HashSet<EntityUid> ViewGrids = new();
+
+    /// <summary>Lupine: scratch collections for <see cref="ForceWaiting"/>.</summary>
+    public readonly List<(float Distance, EntityUid Uid)> ForceQueue = new();
+
+    /// <inheritdoc cref="ForceQueue"/>
+    public readonly HashSet<EntityUid> JoinedSet = new();
+
+    /// <inheritdoc cref="ForceQueue"/>
+    public readonly Queue<EntityUid> JoinedQueue = new();
+
+    /// <summary>
+    /// Lupine: joints that were left out of what this client was sent, as grid and other end. See
+    /// PvsSystem.WithheldJoints.cs.
+    /// </summary>
+    public readonly HashSet<(NetEntity Grid, NetEntity Other)> WithheldJoints = new();
+
+    /// <summary>Lupine: what is left of net.pvs_joined_max for the state being built.</summary>
+    public int JoinedLeft;
 
     /// <summary>
     /// Lupine: scratch list for the grids near one of this session's viewers, so sessions can gather chunks in

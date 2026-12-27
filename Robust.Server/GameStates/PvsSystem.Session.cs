@@ -67,7 +67,10 @@ internal sealed partial class PvsSystem
             session.PlayerStates,
             session.Deletions);
 
+        // Lupine: with evictions too. An evicted entity can't be sent again before the client has acked that, and a player
+        // who is back on an evicted grid would be out of their own view for as long as it takes.
         session.ForceSendReliably = session.RequestedFull
+                                          || session.HasNewEvictions
                                           || _gameTiming.CurTick > session.LastReceivedAck + (uint) ForceAckThreshold;
 
         return state;

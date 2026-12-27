@@ -69,6 +69,7 @@ internal sealed partial class PvsSystem
     /// </summary>
     private void SerializeSessionState(PvsSession data)
     {
+
         // Lupine: a state without part of the view would tell the client that it is gone. Logged by PvsGatherJob.
         if (data.GatherFailed)
         {
@@ -77,9 +78,13 @@ internal sealed partial class PvsSystem
             return;
         }
 
+        data.HasNewEvictions = false; // Lupine
+        if (CullingEnabled)
+            EvictLeftRoots(data); // Lupine
+
         var timer = StartTimer(); // Lupine: session metrics
         var state = ComputeSessionState(data);
-        StopTimer(BuildSeconds, timer); // Lupine
+        StopTimer(BuildPhase, timer); // Lupine
         RecordBuiltState(data); // Lupine
         DebugTools.AssertEqual(data.StateStream, null);
 
@@ -90,11 +95,11 @@ internal sealed partial class PvsSystem
             timer = StartTimer(); // Lupine
             data.StateStream = RobustMemoryManager.GetMemoryStream();
             _serializer.SerializeDirect(data.StateStream, state);
-            StopTimer(SerializeSeconds, timer); // Lupine
+            StopTimer(SerializePhase, timer); // Lupine
         }
 
         // Lupine: only once nothing can fail any more; OnSessionStateFailed has its own rule.
-        InterlockedHelper.Min(ref _oldestAck, data.FromTick.Value);
+        InterlockedHelper.Min(ref _oldestAck, GetOldestNeeded(data));
 
         RecordTrafficStats(state, data.StateStream); // Wolfgate: net stats
 

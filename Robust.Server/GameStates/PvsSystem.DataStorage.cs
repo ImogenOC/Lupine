@@ -208,7 +208,10 @@ internal sealed partial class PvsSystem
         // The client is about to receive a full state and drop everything else, so pending evictions are moot.
         session.Evicted.Clear();
         session.EvictedRoots.Clear();
+        session.LeftRoots.Clear(); // Lupine
+        session.WithheldJoints.Clear(); // Lupine
         session.EvictionCursor = 0;
+        session.ForceWaiting.Clear(); // Lupine
     }
 
     /// <summary>

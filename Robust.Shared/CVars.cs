@@ -421,7 +421,7 @@ namespace Robust.Shared
         /// one a second. Each one builds everything in view from nothing and holds up the game thread. 0 turns this off.
         /// </summary>
         public static readonly CVarDef<int> NetPvsFullStateLimit =
-            CVarDef.Create("net.pvs_full_state_limit", 20, CVar.ARCHIVE | CVar.SERVERONLY);
+            CVarDef.Create("net.pvs_full_state_limit", 8, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
         /// Lupine: see <see cref="NetPvsFullStateLimit"/>.
@@ -544,6 +544,38 @@ namespace Robust.Shared
         /// </remarks>
         public static readonly CVarDef<int> NetPvsUnackedEnterBudget =
             CVarDef.Create("net.pvs_unacked_enter_budget", 500, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: how much of the force-sent grids that a client doesn't have yet goes in one game state. Each grid counts
+        /// as one, plus one for each of its map chunks. A client that joins, asks for a full state or enters another solar
+        /// system was sent all of them at once, and the tick waited for that one state. Now they follow over the next
+        /// states, nearest first, except the maps, the grids that hold the client's viewers or an override, those in view,
+        /// and those joined to something the client has, which go as before. 0 sends all of them at once.
+        /// </summary>
+        public static readonly CVarDef<int> NetPvsForcedBudget =
+            CVarDef.Create("net.pvs_forced_budget", 250, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: seconds that a client keeps a range-limited grid or map after it left view, before it is told to delete
+        /// it with everything on it. Someone who is back sooner still has it. 0 deletes it on the next tick.
+        /// </summary>
+        public static readonly CVarDef<float> NetPvsRootLinger =
+            CVarDef.Create("net.pvs_root_linger", 0.5f, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: how many grids go in one game state only because they are joined to one that the client has or gets in
+        /// it, such as docked ships. The ones past this come as they otherwise would, and their joints are made on that
+        /// client when they do. 0 turns it off.
+        /// </summary>
+        public static readonly CVarDef<int> NetPvsJoinedMax =
+            CVarDef.Create("net.pvs_joined_max", 64, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: the most a client gets when it asks for a larger <see cref="NetPVSEntityBudget"/> or
+        /// <see cref="NetPVSEntityEnterBudget"/>, which are its own settings. 0 gives it what it asks for.
+        /// </summary>
+        public static readonly CVarDef<int> NetPvsClientBudgetMax =
+            CVarDef.Create("net.pvs_client_budget_max", 1000, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
         /// The amount of pvs-exiting entities that a client will process in a single tick.
@@ -880,6 +912,13 @@ namespace Robust.Shared
         /// </remarks>
         public static readonly CVarDef<float> MetricsUpdateInterval =
             CVarDef.Create("metrics.update_interval", 0f, CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: with metrics on, one tick in this many also measures how many bytes each entity system, each part of
+        /// the tick and each phase of the PVS work allocates. 0 turns it off; the other ticks cost nothing extra.
+        /// </summary>
+        public static readonly CVarDef<int> MetricsAllocationSampleInterval =
+            CVarDef.Create("metrics.allocation_sample_interval", 32, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
         /// Enable detailed runtime metrics. Empty to disable.
