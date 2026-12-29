@@ -95,7 +95,7 @@ public class RecursiveMoveBenchmark : RobustIntegrationTest
         // Set up map and spawn player
         server.WaitPost(() =>
         {
-            var map = server.ResolveDependency<SharedMapSystem>().CreateMap(out var mapId);
+            var map = mapSys.CreateMap(out var mapId);
             var gridComp = mapSys.CreateGridEntity(mapId);
             var grid = gridComp.Owner;
             mapSys.SetTile(grid, gridComp, Vector2i.Zero, new Tile(1));
@@ -177,7 +177,6 @@ public class RecursiveMoveBenchmark : RobustIntegrationTest
             _childXform = _query.GetComponent(_child);
 
             _players = new[] {session};
-            _session = _pvs.PlayerData[session];
         }).Wait();
 
         for (int i = 0; i < 10; i++)
@@ -185,6 +184,9 @@ public class RecursiveMoveBenchmark : RobustIntegrationTest
             server.WaitRunTicks(1).Wait();
             client.WaitRunTicks(1).Wait();
         }
+
+        // Lupine: only there once the player has been sent a state.
+        _session = _pvs.PlayerData[_players[0]];
 
         PvsTick();
         PvsTick();

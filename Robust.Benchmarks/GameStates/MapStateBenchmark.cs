@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using BenchmarkDotNet.Attributes;
+using Robust.Shared;
 using Robust.Shared.Analyzers;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
@@ -40,6 +41,7 @@ public class MapStateBenchmark
 
     private async Task Setup()
     {
+        ProgramShared.PathOffset = "../../../../"; // From where BenchmarkDotNet runs it.
         _server = _host.Start(new RobustIntegrationTest.ServerIntegrationOptions());
         await _server.WaitIdleAsync();
         _entMan = _server.EntMan;
@@ -67,7 +69,8 @@ public class MapStateBenchmark
             _maps.SetTiles(_map, _grid, tiles);
         });
 
-        await _server.WaitRunTicks(5);
+        // Longer than SharedMapSystem.RecentChunkTicks, or every chunk would count as a recent one.
+        await _server.WaitRunTicks(20);
 
         // One chunk changes after everyone has the rest.
         _acked = _server.Timing.CurTick;
