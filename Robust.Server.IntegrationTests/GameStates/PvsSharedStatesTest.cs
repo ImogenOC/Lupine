@@ -7,6 +7,10 @@ using Robust.Shared.GameObjects;
 using Robust.Shared.GameStates;
 using Robust.Shared.Log;
 using Robust.Shared.Map;
+using Robust.Shared.Map.Components;
+using Robust.Shared.Maths;
+using Robust.Shared.Physics;
+using Robust.Shared.Physics.Components;
 using Robust.Shared.Player;
 using Robust.Shared.Timing;
 
@@ -82,6 +86,62 @@ public sealed class PvsSharedStatesTest : RobustIntegrationTest
                 Assert.That(before0, Is.Not.SameAs(before1), "a hand-written handler must not be shared by default");
                 Assert.That(after0, Is.SameAs(after1), "an opted-in handler should be shared");
             });
+        });
+    }
+
+    /// <summary>
+    /// The engine's own states that don't depend on the player are shared, and the same for each from-tick as those that
+    /// are built for one player.
+    /// </summary>
+    [Test]
+    public async Task EngineStatesAreShared()
+    {
+        var (server, players) = await Start();
+        var pvs = server.System<PvsSystem>();
+        var maps = server.System<SharedMapSystem>();
+        var xforms = server.System<SharedTransformSystem>();
+        var cfg = server.ResolveDependency<IConfigurationManager>();
+        var entMan = server.EntMan;
+        EntityUid grid = default;
+
+        await server.WaitPost(() =>
+        {
+            maps.CreateMap(out var mapId);
+            var gridEnt = maps.CreateGridEntity(mapId);
+            maps.SetTile(gridEnt, Vector2i.Zero, new Tile(1));
+            grid = gridEnt.Owner;
+        });
+        await server.WaitRunTicks(5);
+
+        await server.WaitPost(() =>
+        {
+            xforms.SetLocalPosition(grid, new System.Numerics.Vector2(5, 5));
+            var recent = new GameTick(server.Timing.CurTick.Value - 1);
+
+            Assert.Multiple(() =>
+            {
+                Check<TransformComponent>(GameTick.Zero);
+                Check<TransformComponent>(recent);
+                Check<MetaDataComponent>(GameTick.Zero);
+                Check<PhysicsComponent>(GameTick.Zero);
+                Check<FixturesComponent>(GameTick.Zero);
+                Check<MapGridComponent>(GameTick.Zero);
+            });
+
+            void Check<T>(GameTick from) where T : IComponent
+            {
+                cfg.SetCVar(CVars.NetPvsShareStates, true);
+                pvs.EndSharedStatesForTest();
+                var first = State(pvs, players[0], grid, NetId<T>(entMan), from);
+                var second = State(pvs, players[1], grid, NetId<T>(entMan), from);
+                cfg.SetCVar(CVars.NetPvsShareStates, false);
+                pvs.EndSharedStatesForTest();
+                var own = State(pvs, players[1], grid, NetId<T>(entMan), from);
+
+                Assert.That(second, Is.SameAs(first), typeof(T).Name);
+                Assert.That(own, Is.Not.SameAs(first), typeof(T).Name);
+                Assert.That(own, Is.TypeOf(first!.GetType()), typeof(T).Name);
+            }
         });
     }
 

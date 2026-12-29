@@ -592,8 +592,8 @@ namespace Robust.Shared
         /// <summary>
         /// Lupine: build a component's state once per tick and from-tick and give the same object to every player who
         /// needs it, instead of calling its get-state handler once per player. Only components with auto-generated
-        /// states, or types server content opts in with PvsOverrideSystem.AllowSharedState, and never SessionSpecific
-        /// ones. Off until a test server has run it with <see cref="NetPvsShareStatesVerify"/>. Read once per tick.
+        /// states, the engine's own whose state is the same for everyone, such as transforms and bodies, and types server
+        /// content opts in with PvsOverrideSystem.AllowSharedState; never SessionSpecific ones. Off until a test server has run it with <see cref="NetPvsShareStatesVerify"/>. Read once per tick.
         /// </summary>
         public static readonly CVarDef<bool> NetPvsShareStates =
             CVarDef.Create("net.pvs_share_states", false, CVar.ARCHIVE | CVar.SERVERONLY);
