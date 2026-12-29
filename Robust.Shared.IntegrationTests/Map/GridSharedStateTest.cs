@@ -86,6 +86,7 @@ internal sealed class GridSharedStateTest : RobustIntegrationTest
         {
             maps.CreateMap(out var mapId);
             var grid = maps.CreateGridEntity(mapId);
+            grid.Comp.CanSplit = false; // the two tiles don't touch
             maps.SetTile(grid, Vector2i.Zero, new Tile(1));
 
             var first = Tiles(server.EntMan, grid);
