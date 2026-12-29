@@ -1370,6 +1370,14 @@ namespace Robust.Shared
         public static readonly CVarDef<bool> LookupEnableServerLightTree =
             CVarDef.Create("lookup.enable_server_light_tree", false, CVar.ARCHIVE | CVar.SERVERONLY);
 
+        /// <summary>
+        /// Lupine: whether the entity lookup remembers which children of an entity are in none of its containers, so that a
+        /// person who moves doesn't have everything they wear and carry looked at. The lookup trees are the same either way.
+        /// Off is the upstream way. Debug builds go through all of them and compare.
+        /// </summary>
+        public static readonly CVarDef<bool> LookupSkipContained =
+            CVarDef.Create("lookup.skip_contained", true, CVar.ARCHIVE | CVar.SERVERONLY);
+
         /*
          * LOKI
          */

@@ -166,6 +166,10 @@ public abstract partial class MetaDataSystem : EntitySystem
         RaiseLocalEvent(uid, ref ev, true);
 
         component.Flags &= ~ev.ToRemove;
+
+        // Lupine: see EntityLookupSystem.LooseChildren.cs.
+        if ((ev.ToRemove & MetaDataFlags.InContainer) != 0x0 && TryComp(Transform(uid).ParentUid, out TransformComponent? parent))
+            parent.LooseChildren = null;
     }
 }
 

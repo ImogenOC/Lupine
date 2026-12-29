@@ -112,9 +112,24 @@ namespace Robust.Shared.GameObjects
 
         private static readonly HashSet<EntityUid> EmptyChildren = new();
 
-        internal bool AddChild(EntityUid child) => (_childrenSet ??= new()).Add(child);
+        /// <summary>
+        /// Lupine: the children that are in no container, or null while the entity lookup hasn't gone through them. Has to
+        /// be reset when a child comes or goes, or when one's <see cref="MetaDataFlags.InContainer"/> is cleared. See
+        /// EntityLookupSystem.LooseChildren.cs.
+        /// </summary>
+        internal EntityUid[]? LooseChildren;
 
-        internal bool RemoveChild(EntityUid child) => _childrenSet?.Remove(child) ?? false;
+        internal bool AddChild(EntityUid child)
+        {
+            LooseChildren = null; // Lupine
+            return (_childrenSet ??= new()).Add(child);
+        }
+
+        internal bool RemoveChild(EntityUid child)
+        {
+            LooseChildren = null; // Lupine
+            return _childrenSet?.Remove(child) ?? false;
+        }
 
         /// <summary>
         ///     Returns the index of the map which this object is on

@@ -21,6 +21,7 @@ internal sealed class ServerOnlyPhysicsCVarsTest
         CVars.PhysicsTraversalTileFastPath,
         CVars.PhysicsAwakeContacts,
         CVars.PhysicsTreeRefit,
+        CVars.LookupSkipContained,
         CVars.PhysicsSleepPausedBodies,
         CVars.PhysicsPreciseRootPositions,
         CVars.PhysicsPreciseContacts,

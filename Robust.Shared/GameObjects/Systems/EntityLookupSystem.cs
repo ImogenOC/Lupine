@@ -151,6 +151,7 @@ public sealed partial class EntityLookupSystem : EntitySystem
 
         Subs.ServerCVar(_cfg, CVars.PhysicsBroadphaseMargin, value => _broadphaseMargin = MathF.Max(0f, value));
         Subs.ServerCVar(_cfg, CVars.PhysicsTreeRefit, SetTreeRefit); // Lupine
+        Subs.ServerCVar(_cfg, CVars.LookupSkipContained, value => _skipContained = value && _netMan.IsServer); // Lupine
         EntityManager.EntityDeleted += OnProxyMarginEntityDeleted;
     }
 
@@ -977,6 +978,13 @@ public sealed partial class EntityLookupSystem : EntitySystem
                     recursive);
             }
 
+            return;
+        }
+
+        // Lupine: only the loose ones; see EntityLookupSystem.LooseChildren.cs.
+        if (_skipContained)
+        {
+            AddOrUpdateLooseChildren(broadUid, broadphase, broadphaseXform, uid, xform, worldPos, worldRot);
             return;
         }
 

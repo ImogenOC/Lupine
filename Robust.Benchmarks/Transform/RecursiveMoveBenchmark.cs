@@ -38,6 +38,10 @@ public class RecursiveMoveBenchmark : RobustIntegrationTest
     private ICommonSession[] _players = default!;
     private PvsSession _session = default!;
 
+    /// <summary>Lupine: see lookup.skip_contained.</summary>
+    [Params(false, true)]
+    public bool SkipContained;
+
     [GlobalSetup]
     public void GlobalSetup()
     {
@@ -61,6 +65,7 @@ public class RecursiveMoveBenchmark : RobustIntegrationTest
         client.SetConnectTarget(server);
         client.Post(() => netMan.ClientConnect(null!, 0, null!));
         server.Post(() => confMan.SetCVar(CVars.NetPVS, true));
+        server.Post(() => confMan.SetCVar(CVars.LookupSkipContained, SkipContained)); // Lupine
 
         for (int i = 0; i < 10; i++)
         {
