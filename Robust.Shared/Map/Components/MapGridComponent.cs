@@ -84,6 +84,11 @@ public sealed partial class MapGridComponent : Component
     [DataField]
     internal Dictionary<Vector2i, MapChunk> Chunks = new();
 
+    /// <summary>
+    /// Lupine: see <see cref="SharedMapSystem.BeginStates"/>.
+    /// </summary>
+    internal RecentGridChunks? RecentChunks;
+
     [ViewVariables]
     public Box2 LocalAABB { get; internal set; }
 

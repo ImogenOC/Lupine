@@ -449,7 +449,8 @@ public abstract partial class SharedMapSystem
                 // Chunk may have been re-added sometime after it was deleted, but before deletion history was culled.
                 if (!component.Chunks.TryGetValue(indices, out var chunk))
                 {
-                    chunkData.Add(indices, ChunkDatum.Empty);
+                    // Lupine: not Add, which threw for a chunk that went, came back and went again.
+                    chunkData[indices] = ChunkDatum.Empty;
                     continue;
                 }
 
@@ -457,23 +458,15 @@ public abstract partial class SharedMapSystem
                     Log.Error($"Encountered un-deleted chunk with an old last-modified tick on grid {ToPrettyString(uid)}");
             }
 
-            foreach (var (index, chunk) in GetMapChunks(uid, component))
+            foreach (var (index, chunk) in GetRecentChunks(component, fromTick)) // Lupine: not all of them
             {
                 if (chunk.LastTileModifiedTick < fromTick)
                     continue;
 
-                var tileBuffer = new Tile[component.ChunkSize * (uint) component.ChunkSize];
-
                 // Flatten the tile array.
                 // NetSerializer doesn't do multi-dimensional arrays.
-                // This is probably really expensive.
-                for (var x = 0; x < component.ChunkSize; x++)
-                {
-                    for (var y = 0; y < component.ChunkSize; y++)
-                    {
-                        tileBuffer[x * component.ChunkSize + y] = chunk.GetTile((ushort)x, (ushort)y);
-                    }
-                }
+                // Lupine: the server makes one for everyone.
+                var tileBuffer = _netManager.IsClient ? chunk.CopyTiles() : chunk.GetTileSnapshot();
 
                 // The client needs to clone the fixture set instead of storing a reference.
                 // TODO Game State
@@ -506,19 +499,12 @@ public abstract partial class SharedMapSystem
 
     private void GetFullState(EntityUid uid, MapGridComponent component, ref ComponentGetState args)
     {
-        var chunkData = new Dictionary<Vector2i, ChunkDatum>();
+        var chunkData = new Dictionary<Vector2i, ChunkDatum>(component.Chunks.Count); // Lupine: sized once
 
         foreach (var (index, chunk) in GetMapChunks(uid, component))
         {
-            var tileBuffer = new Tile[component.ChunkSize * (uint)component.ChunkSize];
-
-            for (var x = 0; x < component.ChunkSize; x++)
-            {
-                for (var y = 0; y < component.ChunkSize; y++)
-                {
-                    tileBuffer[x * component.ChunkSize + y] = chunk.GetTile((ushort)x, (ushort)y);
-                }
-            }
+            // Lupine: the server makes one for everyone.
+            var tileBuffer = _netManager.IsClient ? chunk.CopyTiles() : chunk.GetTileSnapshot();
 
             // The client needs to clone the fixture set instead of storing a reference.
             // TODO Game State
@@ -550,6 +536,9 @@ public abstract partial class SharedMapSystem
         while (query.MoveNext(out var grid))
         {
             var chunks = grid.ChunkDeletionHistory;
+            if (chunks.Count == 0) // Lupine: this runs for every grid, nearly every tick
+                continue;
+
             chunks.RemoveAll(t => t.tick < upToTick);
         }
     }
