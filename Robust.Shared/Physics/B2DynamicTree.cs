@@ -891,11 +891,18 @@ namespace Robust.Shared.Physics
         }
 
         /// <summary>
-        /// Lupine: whether <see cref="MoveProxy"/> leaves a leaf where it is in the tree while it stays close to its
-        /// sibling, instead of always taking it out and searching for a new place. Queries find the same leaves, but may
-        /// come across them in another order.
+        /// Lupine: whether <see cref="MoveProxy"/> leaves a leaf where it is in the tree for the first
+        /// <see cref="RefitDistance"/> metres, instead of always taking it out and searching for a new place. Queries find
+        /// the same leaves, but may come across them in another order.
         /// </summary>
         internal bool RefitMoves;
+
+        /// <summary>
+        /// Lupine: how far a leaf may move, all moves together, before it gets a new place. Leaves that keep the sibling they
+        /// had make the boxes above them grow, and lookups pay for that: without a limit they took twice as long in a tree
+        /// that is mostly moving bodies. BroadphaseMoveBenchmark compares distances.
+        /// </summary>
+        internal float RefitDistance = 0.4f;
 
         /// <summary>
         /// Lupine: how far the box around a moved leaf and its sibling may reach, as a perimeter: this many times that of
@@ -916,7 +923,8 @@ namespace Robust.Shared.Physics
             var nodes = _nodes;
             ref var leaf = ref nodes[proxy];
 
-            if (leaf.Aabb.AsVector4 == aabb.AsVector4)
+            var step = Vector4.Abs(leaf.Aabb.AsVector4 - aabb.AsVector4);
+            if (step == Vector4.Zero)
                 return true;
 
             var parentIndex = leaf.Parent;
@@ -926,6 +934,13 @@ namespace Robust.Shared.Physics
                 return true;
             }
 
+            // Only free nodes use Next. A leaf keeps how far it has moved since InsertLeaf in it. For one that was the root
+            // that is NaN, so it gets a new place.
+            var moved = BitConverter.Int32BitsToSingle(leaf.Next)
+                        + MathF.Max(MathF.Max(step.X, step.Y), MathF.Max(step.Z, step.W));
+            if (!(moved <= RefitDistance))
+                return false;
+
             ref var parent = ref nodes[parentIndex];
             var sibling = parent.Child1 == proxy ? parent.Child2 : parent.Child1;
             var union = aabb.Union(nodes[sibling].Aabb);
@@ -933,6 +948,7 @@ namespace Robust.Shared.Physics
                 return false;
 
             leaf.Aabb = aabb;
+            leaf.Next = (Proxy) BitConverter.SingleToInt32Bits(moved);
             var index = parentIndex;
             while (true)
             {
@@ -1097,6 +1113,7 @@ namespace Robust.Shared.Physics
             node.Aabb = leafAABB.Union(nodes[sibling].Aabb);
             node.CategoryBits = nodes[leaf].CategoryBits | nodes[sibling].CategoryBits;
             node.Height = (short)(nodes[sibling].Height + 1);
+            nodes[leaf].Next = (Proxy) 0; // Lupine: hasn't moved yet, as the bits of a float; see TryRefit
 
 	        if (oldParent != Proxy.Free)
 	        {

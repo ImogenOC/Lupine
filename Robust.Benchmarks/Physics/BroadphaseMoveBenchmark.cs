@@ -23,26 +23,28 @@ public class BroadphaseMoveBenchmark
     private Random _random = default!;
     private float _size;
 
-    /// <summary>See physics.tree_refit.</summary>
-    [Params(false, true)]
-    public bool Refit;
+    /// <summary>
+    /// How far a body may move before it gets a new place in the tree, where 0 is physics.tree_refit off. 1000 is no limit.
+    /// </summary>
+    [Params(0f, 0.4f, 0.6f, 0.8f, 1000f)]
+    public float Refit;
 
-    /// <summary>Boxes that stay where they are, on 1 in 4 tiles.</summary>
-    [Params(500, 10_000)]
+    /// <summary>Boxes that stay where they are, on 1 in 4 tiles. With 100, two in three bodies move.</summary>
+    [Params(100, 500, 10_000)]
     public int Still;
 
     [Params(200)]
     public int Moving;
 
-    /// <summary>Metres per tick: someone who walks, and a round.</summary>
-    [Params(0.12f, 1.2f)]
+    /// <summary>Metres per tick: someone who walks, something quicker, and a round.</summary>
+    [Params(0.15f, 0.3f, 1.2f)]
     public float Speed;
 
     [GlobalSetup]
     public void GlobalSetup()
     {
         _random = new Random(1229);
-        _tree = new B2DynamicTree<int> { RefitMoves = Refit };
+        _tree = new B2DynamicTree<int> { RefitMoves = Refit > 0, RefitDistance = Refit };
         _size = MathF.Sqrt(Still * 4);
         for (var i = 0; i < Still; i++)
         {

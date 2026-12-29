@@ -1857,8 +1857,8 @@ namespace Robust.Shared
             CVarDef.Create("physics.traversal_tile_fast_path", false, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
-        /// Lupine: whether a moved body or entity stays where it is in its broadphase tree while it is close to its
-        /// neighbour there, instead of being taken out and put back on every move. Lookups and contacts find the same
+        /// Lupine: whether a moved body or entity stays where it is in its broadphase tree for the first 40 cm, and only
+        /// close to its neighbour there, instead of being taken out and put back on every move. Lookups and contacts find the same
         /// things, sometimes in another order. The trees that find grids aren't affected, as that order decides which of
         /// two overlapping grids something is on. Off is the upstream way.
         /// </summary>
