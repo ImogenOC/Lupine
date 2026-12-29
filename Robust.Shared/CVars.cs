@@ -1285,6 +1285,14 @@ namespace Robust.Shared
         public static readonly CVarDef<bool> LogWriterThread =
             CVarDef.Create("log.writer_thread", true, CVar.ARCHIVE | CVar.SERVERONLY);
 
+        /// <summary>
+        /// Lupine: name a callback on the main thread, such as the rest of an async method, or a client message handler in the
+        /// log if it takes at least this many milliseconds. They count as engine time, which doesn't say whose they are.
+        /// 0 turns it off.
+        /// </summary>
+        public static readonly CVarDef<float> LogSlowCallbackMs =
+            CVarDef.Create("log.slow_callback_ms", 50f, CVar.ARCHIVE | CVar.SERVERONLY);
+
         /*
          * Light
          */

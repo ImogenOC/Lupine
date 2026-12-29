@@ -689,6 +689,20 @@ namespace Robust.Server
             _logger.Info($"Max players: {MaxPlayers}");
 
             _config.OnValueChanged(CVars.GameAutoPauseEmpty, UpdateAutoPause, true);
+            _config.OnValueChanged(CVars.LogSlowCallbackMs, WatchSlowCallbacks, true); // Lupine
+        }
+
+        /// <summary>Lupine: see <see cref="CVars.LogSlowCallbackMs"/>.</summary>
+        private void WatchSlowCallbacks(float milliseconds)
+        {
+            // Integration tests may have another one.
+            if (_taskManager is not TaskManager tasks)
+                return;
+
+            // Not a warning, as those fail content's tests, and a slow machine is no fault.
+            tasks.WatchSlowCallbacks(TimeSpan.FromMilliseconds(milliseconds), (name, elapsed, paused) =>
+                _logger.Info($"Callback {name} took {elapsed.TotalMilliseconds:F0} ms on tick {_time.CurTick}, " +
+                             $"{paused.TotalMilliseconds:F0} of them paused by garbage collection."));
         }
 
         private void UpdateAutoPause(bool doAutoPause)

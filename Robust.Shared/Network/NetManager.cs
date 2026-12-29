@@ -1224,6 +1224,7 @@ namespace Robust.Shared.Network
                 return true;
 
             var type = entry.Type;
+            _handledType = type; // Lupine
 
             var instance = (NetMessage) Activator.CreateInstance(type)!;
             instance.MsgChannel = channel;

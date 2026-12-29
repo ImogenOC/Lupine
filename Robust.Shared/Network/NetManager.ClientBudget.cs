@@ -107,6 +107,8 @@ public sealed partial class NetManager
         if (channel.Refused)
             return true;
 
+        _handledType = null;
+        var paused = GC.GetTotalPauseDuration();
         var start = Stopwatch.GetTimestamp();
         var recycle = true;
         try
@@ -120,8 +122,29 @@ public sealed partial class NetManager
                 _logger.Error($"{channel.RemoteEndPoint}: exception while handling a packet:\n{e}");
         }
 
-        channel.AddHandlerTime(Stopwatch.GetTimestamp() - start);
+        var elapsed = Stopwatch.GetTimestamp() - start;
+        channel.AddHandlerTime(elapsed);
+        WarnIfSlow(Stopwatch.GetElapsedTime(0, elapsed), paused);
         return recycle;
+    }
+
+    /// <summary>The type of the message that was handled last, or null if a packet didn't get that far.</summary>
+    private Type? _handledType;
+
+    /// <summary>Names a message whose handler took long; see <see cref="CVars.LogSlowCallbackMs"/>.</summary>
+    private void WarnIfSlow(TimeSpan elapsed, TimeSpan pausedBefore)
+    {
+        // Nearly always, so the setting isn't looked up for every packet.
+        if (elapsed.TotalMilliseconds < 5)
+            return;
+
+        var threshold = _config.GetCVar(CVars.LogSlowCallbackMs);
+        if (threshold <= 0 || elapsed.TotalMilliseconds < threshold)
+            return;
+
+        var paused = GC.GetTotalPauseDuration() - pausedBefore;
+        _logger.Info($"Message {_handledType?.Name ?? "(none)"} took {elapsed.TotalMilliseconds:F0} ms to handle, " +
+            $"{paused.TotalMilliseconds:F0} of them paused by garbage collection.");
     }
 
     /// <summary>On a client: a throw doesn't lose the other packets of the batch, and nothing is counted.</summary>
