@@ -69,6 +69,10 @@ public abstract partial class SharedContainerSystem
         // Unset flag (before parent change events are raised).
         meta.Flags &= ~MetaDataFlags.InContainer;
 
+        // Lupine: whatever it is attached to now has a loose child, until it gets another parent, if it does.
+        if (TransformQuery.TryGetComponent(xform.ParentUid, out var parentXform))
+            parentXform.LooseChildren = null;
+
         // Implementation specific remove logic
         container.InternalRemove(toRemove, EntityManager);
 

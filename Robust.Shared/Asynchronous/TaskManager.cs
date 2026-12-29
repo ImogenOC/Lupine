@@ -28,6 +28,12 @@ namespace Robust.Shared.Asynchronous
             _mainThreadContext.ProcessPendingTasks();
         }
 
+        /// <inheritdoc cref="RobustSynchronizationContext.WatchSlowCallbacks"/>
+        internal void WatchSlowCallbacks(TimeSpan threshold, RobustSynchronizationContext.SlowCallbackHandler handler)
+        {
+            _mainThreadContext.WatchSlowCallbacks(threshold, handler);
+        }
+
         public void RunOnMainThread(Action callback)
         {
             _mainThreadContext.Post(_runCallback, callback);

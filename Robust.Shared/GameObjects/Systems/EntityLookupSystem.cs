@@ -150,6 +150,8 @@ public sealed partial class EntityLookupSystem : EntitySystem
         SubscribeLocalEvent<CollisionChangeEvent>(OnPhysicsUpdate);
 
         Subs.ServerCVar(_cfg, CVars.PhysicsBroadphaseMargin, value => _broadphaseMargin = MathF.Max(0f, value));
+        Subs.ServerCVar(_cfg, CVars.PhysicsTreeRefit, SetTreeRefit); // Lupine
+        Subs.ServerCVar(_cfg, CVars.LookupSkipContained, value => _skipContained = value && _netMan.IsServer); // Lupine
         EntityManager.EntityDeleted += OnProxyMarginEntityDeleted;
     }
 
@@ -183,6 +185,28 @@ public sealed partial class EntityLookupSystem : EntitySystem
     {
         if (_proxyMargins.Count > 0)
             _proxyMargins.Remove(ent.Owner);
+    }
+
+    /// <summary>Lupine: see <see cref="CVars.PhysicsTreeRefit"/>. Never on for a client.</summary>
+    private bool _treeRefit;
+
+    private void SetTreeRefit(bool value)
+    {
+        _treeRefit = value && _netMan.IsServer;
+
+        var query = AllEntityQuery<BroadphaseComponent>();
+        while (query.MoveNext(out var broadphase))
+        {
+            ApplyTreeRefit(broadphase);
+        }
+    }
+
+    private void ApplyTreeRefit(BroadphaseComponent broadphase)
+    {
+        broadphase.DynamicTree.Tree.RefitMoves = _treeRefit;
+        broadphase.StaticTree.Tree.RefitMoves = _treeRefit;
+        broadphase.SundriesTree._b2Tree.RefitMoves = _treeRefit;
+        broadphase.StaticSundriesTree._b2Tree.RefitMoves = _treeRefit;
     }
 
     private void OnBodyStartup(EntityUid uid, PhysicsComponent component, ComponentStartup args)
@@ -291,6 +315,7 @@ public sealed partial class EntityLookupSystem : EntitySystem
             (in EntityUid value) => GetTreeAABB(value, broadphase.Owner));
         broadphase.Comp.SundriesTree = new DynamicTree<EntityUid>(
             (in EntityUid value) => GetTreeAABB(value, broadphase.Owner));
+        ApplyTreeRefit(broadphase.Comp); // Lupine
     }
 
     private void OnBroadphaseInit(Entity<BroadphaseComponent> broadphase, ref ComponentInit args)
@@ -953,6 +978,13 @@ public sealed partial class EntityLookupSystem : EntitySystem
                     recursive);
             }
 
+            return;
+        }
+
+        // Lupine: only the loose ones; see EntityLookupSystem.LooseChildren.cs.
+        if (_skipContained)
+        {
+            AddOrUpdateLooseChildren(broadUid, broadphase, broadphaseXform, uid, xform, worldPos, worldRot);
             return;
         }
 

@@ -592,8 +592,8 @@ namespace Robust.Shared
         /// <summary>
         /// Lupine: build a component's state once per tick and from-tick and give the same object to every player who
         /// needs it, instead of calling its get-state handler once per player. Only components with auto-generated
-        /// states, or types server content opts in with PvsOverrideSystem.AllowSharedState, and never SessionSpecific
-        /// ones. Off until a test server has run it with <see cref="NetPvsShareStatesVerify"/>. Read once per tick.
+        /// states, the engine's own whose state is the same for everyone, such as transforms and bodies, and types server
+        /// content opts in with PvsOverrideSystem.AllowSharedState; never SessionSpecific ones. Off until a test server has run it with <see cref="NetPvsShareStatesVerify"/>. Read once per tick.
         /// </summary>
         public static readonly CVarDef<bool> NetPvsShareStates =
             CVarDef.Create("net.pvs_share_states", false, CVar.ARCHIVE | CVar.SERVERONLY);
@@ -1285,6 +1285,14 @@ namespace Robust.Shared
         public static readonly CVarDef<bool> LogWriterThread =
             CVarDef.Create("log.writer_thread", true, CVar.ARCHIVE | CVar.SERVERONLY);
 
+        /// <summary>
+        /// Lupine: name a callback on the main thread, such as the rest of an async method, or a client message handler in the
+        /// log if it takes at least this many milliseconds. They count as engine time, which doesn't say whose they are.
+        /// 0 turns it off.
+        /// </summary>
+        public static readonly CVarDef<float> LogSlowCallbackMs =
+            CVarDef.Create("log.slow_callback_ms", 50f, CVar.ARCHIVE | CVar.SERVERONLY);
+
         /*
          * Light
          */
@@ -1361,6 +1369,14 @@ namespace Robust.Shared
         /// </summary>
         public static readonly CVarDef<bool> LookupEnableServerLightTree =
             CVarDef.Create("lookup.enable_server_light_tree", false, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: whether the entity lookup remembers which children of an entity are in none of its containers, so that a
+        /// person who moves doesn't have everything they wear and carry looked at. The lookup trees are the same either way.
+        /// Off is the upstream way. Debug builds go through all of them and compare.
+        /// </summary>
+        public static readonly CVarDef<bool> LookupSkipContained =
+            CVarDef.Create("lookup.skip_contained", true, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /*
          * LOKI
@@ -1839,6 +1855,15 @@ namespace Robust.Shared
         /// </summary>
         public static readonly CVarDef<bool> PhysicsTraversalTileFastPath =
             CVarDef.Create("physics.traversal_tile_fast_path", false, CVar.ARCHIVE | CVar.SERVERONLY);
+
+        /// <summary>
+        /// Lupine: whether a moved body or entity stays where it is in its broadphase tree for the first 40 cm, and only
+        /// close to its neighbour there, instead of being taken out and put back on every move. Lookups and contacts find the same
+        /// things, sometimes in another order. The trees that find grids aren't affected, as that order decides which of
+        /// two overlapping grids something is on. Off is the upstream way.
+        /// </summary>
+        public static readonly CVarDef<bool> PhysicsTreeRefit =
+            CVarDef.Create("physics.tree_refit", true, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
         /// Whether the contact scan sets aside contacts whose bodies are both asleep (or asleep against static) until

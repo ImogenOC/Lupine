@@ -151,10 +151,18 @@ namespace Robust.Shared.Serialization
             if (_limitReadCollections)
                 settings.CustomTypeSerializers = [..settings.CustomTypeSerializers, new NetLimitedCollectionSerializer()];
 
+            settings.CustomTypeSerializers = [..settings.CustomTypeSerializers, ..GetExtraTypeSerializers()]; // Lupine
+
             _serializer = new Serializer(types, settings);
             _serializableTypes = new HashSet<Type>(_serializer.GetTypeMap().Keys);
             LogSzr.Info($"Serializer Types Hash: {_serializer.GetSHA256()}");
         }
+
+        /// <summary>
+        /// Lupine: more serializers for one side only. They have to give the same subtypes and bytes as those they
+        /// replace.
+        /// </summary>
+        protected virtual ITypeSerializer[] GetExtraTypeSerializers() => [];
 
         public byte[] GetSerializableTypesHash() => Convert.FromHexString(_serializer.GetSHA256());
         public string GetSerializableTypesHashString() => _serializer.GetSHA256();
@@ -171,7 +179,19 @@ namespace Robust.Shared.Serialization
         public void Serialize(Stream stream, object toSerialize)
         {
             var start = StartMeasureStats(stream);
-            _serializer.Serialize(stream, toSerialize);
+
+            // Lupine: written in blocks; see NetWriteBuffer. If it throws, the stream lacks what was still in there.
+            var buffer = NetWriteBuffer.Rent(stream);
+            try
+            {
+                _serializer.Serialize(buffer, toSerialize);
+                buffer.Flush();
+            }
+            finally
+            {
+                buffer.Release();
+            }
+
             EndMeasureSerialize(stream, start, toSerialize.GetType());
         }
 
@@ -181,7 +201,19 @@ namespace Robust.Shared.Serialization
                 "Object must be of exact type specified in the generic parameter.");
 
             var start = StartMeasureStats(stream);
-            _serializer.SerializeDirect(stream, toSerialize);
+
+            // Lupine: as in Serialize.
+            var buffer = NetWriteBuffer.Rent(stream);
+            try
+            {
+                _serializer.SerializeDirect(buffer, toSerialize);
+                buffer.Flush();
+            }
+            finally
+            {
+                buffer.Release();
+            }
+
             EndMeasureSerialize(stream, start, typeof(T));
         }
 

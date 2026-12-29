@@ -273,7 +273,16 @@ internal sealed partial class PvsSystem : EntitySystem
         BeforeSerializeStates();
 
         // Construct & serialize the game state for each player (and update the replay).
-        SerializeStates();
+        _maps.BeginStates(); // Lupine: nothing changes a grid until EndStates
+        try
+        {
+            SerializeStates();
+        }
+        finally
+        {
+            _maps.EndStates();
+        }
+
         EndSharedStates(); // Lupine: shared component states
 
         foreach (var uid in _toDelete)

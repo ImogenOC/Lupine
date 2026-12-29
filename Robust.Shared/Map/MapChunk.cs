@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Threading;
 using JetBrains.Annotations;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map.Components;
@@ -26,6 +28,11 @@ namespace Robust.Shared.Map
 
         [ViewVariables] internal readonly Tile[,] Tiles;
         private readonly SnapGridCell[,] _snapGrid;
+
+        /// <summary>
+        /// Lupine: see <see cref="GetTileSnapshot"/>.
+        /// </summary>
+        private Tile[]? _tileSnapshot;
 
         /// <summary>
         /// Keeps a running count of the number of filled tiles in this chunk.
@@ -114,6 +121,31 @@ namespace Robust.Shared.Map
         public Tile GetTile(Vector2i indices)
         {
             return Tiles[indices.X, indices.Y];
+        }
+
+        /// <summary>
+        /// Lupine: a copy of the tiles, those with the same X next to each other, as they are networked.
+        /// </summary>
+        internal Tile[] CopyTiles()
+        {
+            var copy = new Tile[Tiles.Length];
+            MemoryMarshal.CreateReadOnlySpan(ref Tiles[0, 0], Tiles.Length).CopyTo(copy);
+            return copy;
+        }
+
+        /// <summary>
+        /// Lupine: as <see cref="CopyTiles"/>, but the same array until a tile changes, for the server to send to everyone.
+        /// It must not be modified. Several threads may call this at once as long as none of them sets a tile.
+        /// </summary>
+        internal Tile[] GetTileSnapshot()
+        {
+            if (Volatile.Read(ref _tileSnapshot) is { } snapshot)
+                return snapshot;
+
+            // Two threads may both make one, and either will do.
+            snapshot = CopyTiles();
+            Volatile.Write(ref _tileSnapshot, snapshot);
+            return snapshot;
         }
 
         /// <summary>
@@ -276,6 +308,7 @@ namespace Robust.Shared.Map
 
             oldTile = tileRef;
             tileRef = tile;
+            _tileSnapshot = null; // Lupine: whoever still has the old one keeps it as it was
             ValidateChunk();
             return true;
         }
