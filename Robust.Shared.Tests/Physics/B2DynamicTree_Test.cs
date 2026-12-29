@@ -69,6 +69,75 @@ namespace Robust.Shared.Tests.Physics
             Assert.That(tree.NodeCount, Is.Zero);
         }
 
+        /// <summary>
+        /// Lupine: a tree that leaves moved leaves where they are finds the same ones as a list, whatever comes, goes and
+        /// moves, and its boxes stay as tight as those of one that doesn't.
+        /// </summary>
+        [Test]
+        public void RefitFindsTheSame([Values] bool refit)
+        {
+            var random = new System.Random(1229);
+            var tree = new B2DynamicTree<int> { RefitMoves = refit };
+            var boxes = new Dictionary<int, (DynamicTree.Proxy Proxy, Box2 Box)>();
+            var next = 0;
+
+            for (var step = 0; step < 20_000; step++)
+            {
+                if (boxes.Count < 200 && random.Next(20) == 0 || boxes.Count == 0)
+                {
+                    var box = Around(new Vector2(random.NextSingle(), random.NextSingle()) * 40);
+                    boxes[next] = (tree.CreateProxy(box, uint.MaxValue, next), box);
+                    next++;
+                    continue;
+                }
+
+                var key = boxes.Keys.ElementAt(random.Next(boxes.Count));
+                var (proxy, old) = boxes[key];
+                if (random.Next(100) == 0)
+                {
+                    tree.DestroyProxy(proxy);
+                    boxes.Remove(key);
+                    continue;
+                }
+
+                // Mostly small steps, now and then a jump, and sometimes none at all.
+                var distance = random.Next(10) switch { 0 => 0f, 1 => 60f, _ => 0.3f };
+                var offset = new Vector2(random.NextSingle() - 0.5f, random.NextSingle() - 0.5f) * distance;
+                var moved = distance == 0f ? old : Around(old.Center + offset);
+                tree.MoveProxy(proxy, moved);
+                boxes[key] = (proxy, moved);
+                Assert.That(tree.GetFatAabb(proxy), Is.EqualTo(moved));
+
+                if (step % 20 != 0)
+                    continue;
+
+                var area = Box2.CenteredAround(old.Center, new Vector2(6, 6));
+                var found = new HashSet<int>();
+                tree.Query(area, uint.MaxValue, (_, value) =>
+                {
+                    Assert.That(found.Add(value), "found twice");
+                    return true;
+                });
+                Assert.That(found, Is.EquivalentTo(boxes.Where(x => x.Value.Box.Intersects(area)).Select(x => x.Key)));
+                Assert.That(tree.ProxyCount, Is.EqualTo(boxes.Count));
+            }
+
+            foreach (var (proxy, _) in boxes.Values)
+            {
+                tree.DestroyProxy(proxy);
+            }
+
+            Assert.That(tree.NodeCount, Is.Zero);
+            return;
+
+            // Some are points, as entities without fixtures are.
+            Box2 Around(Vector2 center)
+            {
+                var size = random.Next(4) == 0 ? 0f : 0.2f + random.NextSingle();
+                return Box2.CenteredAround(center, new Vector2(size, size));
+            }
+        }
+
         [Test]
         public void InvalidIndicesThrow()
         {

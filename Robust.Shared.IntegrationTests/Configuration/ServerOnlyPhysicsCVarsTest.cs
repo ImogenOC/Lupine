@@ -20,6 +20,7 @@ internal sealed class ServerOnlyPhysicsCVarsTest
         CVars.PhysicsBroadphaseMargin,
         CVars.PhysicsTraversalTileFastPath,
         CVars.PhysicsAwakeContacts,
+        CVars.PhysicsTreeRefit,
         CVars.PhysicsSleepPausedBodies,
         CVars.PhysicsPreciseRootPositions,
         CVars.PhysicsPreciseContacts,

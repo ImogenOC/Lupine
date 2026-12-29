@@ -879,12 +879,77 @@ namespace Robust.Shared.Physics
             Assert(0 <= proxy && proxy < Capacity);
             Assert(_nodes[proxy].IsLeaf);
 
+            if (RefitMoves && TryRefit(proxy, in aabb)) // Lupine
+                return;
+
             RemoveLeaf(proxy);
 
             _nodes[proxy].Aabb = aabb;
 
             bool shouldRotate = false;
             InsertLeaf(proxy, shouldRotate);
+        }
+
+        /// <summary>
+        /// Lupine: whether <see cref="MoveProxy"/> leaves a leaf where it is in the tree while it stays close to its
+        /// sibling, instead of always taking it out and searching for a new place. Queries find the same leaves, but may
+        /// come across them in another order.
+        /// </summary>
+        internal bool RefitMoves;
+
+        /// <summary>
+        /// Lupine: how far the box around a moved leaf and its sibling may reach, as a perimeter: this many times that of
+        /// the leaf, plus <see cref="RefitSlack"/> for those that are mere points. A leaf next to something larger is
+        /// always moved, so it can't get stuck high up in the tree, where every query would come past it.
+        /// </summary>
+        private const float RefitScale = 3f;
+
+        /// <summary>Lupine: see <see cref="RefitScale"/>. In metres.</summary>
+        private const float RefitSlack = 4f;
+
+        /// <summary>
+        /// Lupine: gives a leaf its new box where it is and fits the boxes above it. False, with nothing changed, if it
+        /// should get a new place.
+        /// </summary>
+        private bool TryRefit(Proxy proxy, in Box2 aabb)
+        {
+            var nodes = _nodes;
+            ref var leaf = ref nodes[proxy];
+
+            if (leaf.Aabb.AsVector4 == aabb.AsVector4)
+                return true;
+
+            var parentIndex = leaf.Parent;
+            if (parentIndex == Proxy.Free)
+            {
+                leaf.Aabb = aabb;
+                return true;
+            }
+
+            ref var parent = ref nodes[parentIndex];
+            var sibling = parent.Child1 == proxy ? parent.Child2 : parent.Child1;
+            var union = aabb.Union(nodes[sibling].Aabb);
+            if (!(Box2.Perimeter(union) <= RefitScale * Box2.Perimeter(aabb) + RefitSlack))
+                return false;
+
+            leaf.Aabb = aabb;
+            var index = parentIndex;
+            while (true)
+            {
+                ref var node = ref nodes[index];
+
+                // Nothing above this depends on anything else that changed.
+                if (node.Aabb.AsVector4 == union.AsVector4)
+                    return true;
+
+                node.Aabb = union;
+                index = node.Parent;
+                if (index == Proxy.Free)
+                    return true;
+
+                ref var above = ref nodes[index];
+                union = nodes[above.Child1].Aabb.Union(nodes[above.Child2].Aabb);
+            }
         }
 
         public void EnlargeProxy(Proxy proxy, Box2 aabb)
