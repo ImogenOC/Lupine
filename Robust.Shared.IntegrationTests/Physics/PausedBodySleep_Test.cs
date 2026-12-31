@@ -1,5 +1,7 @@
+using System.Linq;
 using System.Numerics;
 using NUnit.Framework;
+using Robust.Shared;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
 using Robust.Shared.Physics;
@@ -14,10 +16,161 @@ namespace Robust.UnitTesting.Shared.Physics;
 /// <summary>
 /// Wolfgate: pausing an entity parks its awake body outside the solver's awake set without putting it to sleep, and
 /// unpausing puts it back. Velocity and the Awake flag are untouched, and IgnorePaused bodies are never parked.
+/// Lupine: a body that wakes during the pause is parked too, such as one made on a paused map.
 /// </summary>
 [TestFixture, TestOf(typeof(SharedPhysicsSystem))]
 internal sealed class PausedBodySleep_Test
 {
+    private const string Prototypes = @"
+- type: entity
+  id: ParkedBody
+  components:
+  - type: Physics
+    bodyType: Dynamic
+  - type: Fixtures
+
+- type: entity
+  id: IgnorePausedBody
+  components:
+  - type: Physics
+    bodyType: Dynamic
+    ignorePaused: true
+  - type: Fixtures
+";
+
+    /// <summary>
+    /// An entity made on a paused map is paused before its body starts, so the pause event finds nothing to park.
+    /// </summary>
+    [Test]
+    public void BodyMadeOnAPausedMapIsParkedUntilTheMapResumes()
+    {
+        var (entManager, physics, _, map) = Setup();
+        var maps = entManager.System<SharedMapSystem>();
+        maps.SetPaused(map, true);
+
+        var uid = SpawnPrototype(entManager, "ParkedBody", map, Vector2.Zero);
+        var body = entManager.GetComponent<PhysicsComponent>(uid);
+        var xform = entManager.GetComponent<TransformComponent>(uid);
+        physics.SetLinearVelocity(uid, new Vector2(3f, 0f), body: body);
+        entManager.TickUpdate(0.1f, false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(entManager.IsPaused(uid), Is.True);
+            Assert.That(body.Awake, Is.True);
+            Assert.That(body.WakeOnUnpause, Is.True);
+            Assert.That(physics.AwakeBodies, Is.Empty, "a body made on a paused map was left in the awake set");
+            Assert.That(body.LinearVelocity, Is.EqualTo(new Vector2(3f, 0f)));
+            Assert.That(xform.LocalPosition, Is.EqualTo(Vector2.Zero), "a paused body moved");
+        });
+
+        maps.SetPaused(map, false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(body.WakeOnUnpause, Is.False);
+            Assert.That(InAwakeSet(physics, uid), "the body stayed out of the awake set after the pause");
+        });
+
+        entManager.TickUpdate(0.1f, false);
+        Assert.That(xform.LocalPosition.X, Is.GreaterThan(0f), "the body isn't simulated after the pause");
+    }
+
+    [Test]
+    public void BodyThatLeavesAPausedMapIsSimulated()
+    {
+        var (entManager, physics, _, map) = Setup();
+        var maps = entManager.System<SharedMapSystem>();
+        var paused = maps.CreateMap();
+        maps.SetPaused(paused, true);
+
+        var uid = SpawnPrototype(entManager, "ParkedBody", paused, Vector2.Zero);
+        Assert.That(physics.AwakeBodies, Is.Empty);
+
+        entManager.System<SharedTransformSystem>().SetCoordinates(uid, new EntityCoordinates(map, Vector2.Zero));
+        Assert.That(InAwakeSet(physics, uid), "the body stayed out of the awake set on the running map");
+
+        entManager.System<SharedTransformSystem>().SetCoordinates(uid, new EntityCoordinates(paused, Vector2.Zero));
+        Assert.That(physics.AwakeBodies, Is.Empty);
+    }
+
+    [Test]
+    public void BodyWokenDuringAPauseIsParked()
+    {
+        var (entManager, physics, metaData, map) = Setup();
+        var body = SpawnBody(entManager, entManager.System<FixtureSystem>(), physics, map, Vector2.Zero);
+        physics.SetAwake(body, false);
+        metaData.SetEntityPaused(body, true);
+
+        physics.WakeBody(body, body: body.Comp);
+        Assert.Multiple(() =>
+        {
+            Assert.That(body.Comp.Awake, Is.True);
+            Assert.That(body.Comp.WakeOnUnpause, Is.True);
+            Assert.That(physics.AwakeBodies, Is.Empty);
+        });
+
+        metaData.SetEntityPaused(body, false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(body.Comp.Awake, Is.True);
+            Assert.That(body.Comp.WakeOnUnpause, Is.False);
+            Assert.That(InAwakeSet(physics, body));
+        });
+    }
+
+    /// <summary>
+    /// Bodies made on top of each other start touching once the pause ends, not during it.
+    /// </summary>
+    [Test]
+    public void BodiesMadeTouchingOnAPausedMapCollideAfterIt()
+    {
+        var (entManager, physics, _, map) = Setup();
+        var maps = entManager.System<SharedMapSystem>();
+        maps.SetPaused(map, true);
+
+        var one = SpawnPrototype(entManager, "ParkedBody", map, Vector2.Zero);
+        var other = SpawnPrototype(entManager, "ParkedBody", map, new Vector2(0.3f, 0f));
+        entManager.TickUpdate(0.1f, false);
+        entManager.TickUpdate(0.1f, false);
+        Assert.That(physics.GetTouchingContacts(one), Is.Zero);
+
+        maps.SetPaused(map, false);
+        entManager.TickUpdate(0.1f, false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(physics.GetTouchingContacts(one), Is.EqualTo(1), "the pair never started touching");
+            Assert.That(physics.GetTouchingContacts(other), Is.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public void IgnorePausedBodyMadeOnAPausedMapIsSimulated()
+    {
+        var (entManager, physics, _, map) = Setup();
+        entManager.System<SharedMapSystem>().SetPaused(map, true);
+
+        var uid = SpawnPrototype(entManager, "IgnorePausedBody", map, Vector2.Zero);
+        Assert.Multiple(() =>
+        {
+            Assert.That(entManager.GetComponent<PhysicsComponent>(uid).WakeOnUnpause, Is.False);
+            Assert.That(InAwakeSet(physics, uid), "an IgnorePaused body must keep simulating");
+        });
+    }
+
+    [Test]
+    public void NothingIsParkedWithTheSettingOff()
+    {
+        var (entManager, physics, _, map) = Setup(false);
+        var maps = entManager.System<SharedMapSystem>();
+        maps.SetPaused(map, true);
+
+        var uid = SpawnPrototype(entManager, "ParkedBody", map, Vector2.Zero);
+        Assert.That(InAwakeSet(physics, uid));
+
+        maps.SetPaused(map, false);
+        Assert.That(InAwakeSet(physics, uid));
+    }
+
     [Test]
     public void PausedAwakeBodyIsParkedAndKeepsItsVelocity()
     {
@@ -129,12 +282,32 @@ internal sealed class PausedBodySleep_Test
         });
     }
 
-    private static (IEntityManager, SharedPhysicsSystem, MetaDataSystem, EntityUid) Setup()
+    private static bool InAwakeSet(SharedPhysicsSystem physics, EntityUid uid)
     {
-        var sim = RobustServerSimulation.NewSimulation().InitializeInstance();
+        return physics.AwakeBodies.Any(ent => ent.Owner == uid);
+    }
+
+    private static (IEntityManager, SharedPhysicsSystem, MetaDataSystem, EntityUid) Setup(bool park = true)
+    {
+        var sim = RobustServerSimulation.NewSimulation()
+            .RegisterPrototypes(prototypes => prototypes.LoadString(Prototypes))
+            .ChangeCVar(config => config.SetCVar(CVars.PhysicsSleepPausedBodies, park))
+            .InitializeInstance();
         var entManager = sim.Resolve<IEntityManager>();
         return (entManager, entManager.System<SharedPhysicsSystem>(), entManager.System<MetaDataSystem>(),
             sim.CreateMap().Uid);
+    }
+
+    /// <summary>
+    /// Spawns a prototype the way SpawnEntity does. The simulation can't read a fixture from YAML, so it is added here,
+    /// before the body starts.
+    /// </summary>
+    private static EntityUid SpawnPrototype(IEntityManager entManager, string prototype, EntityUid map, Vector2 position)
+    {
+        var uid = entManager.CreateEntityUninitialized(prototype, new EntityCoordinates(map, position));
+        entManager.GetComponent<FixturesComponent>(uid).Fixtures.Add("fix1", new Fixture(new PhysShapeCircle(0.35f), 1, 1, true));
+        entManager.InitializeAndStartEntity(uid);
+        return uid;
     }
 
     private static Entity<PhysicsComponent> SpawnBody(IEntityManager entManager, FixtureSystem fixtures,

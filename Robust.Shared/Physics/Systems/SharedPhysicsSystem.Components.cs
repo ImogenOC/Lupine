@@ -552,8 +552,10 @@ public partial class SharedPhysicsSystem
         // Lupine: a body parked by a pause (WakeOnUnpause) is awake but outside the awake set.
         if (body.Awake)
         {
-            body.WakeOnUnpause = false;
-            AddAwakeBody((uid, body, Transform(uid)));
+            // One that wakes while its entity is paused is parked straight away.
+            body.WakeOnUnpause = ParksWhileAwake(uid, body);
+            if (!body.WakeOnUnpause)
+                AddAwakeBody((uid, body, Transform(uid)));
         }
         else if (body.WakeOnUnpause)
         {
@@ -565,7 +567,7 @@ public partial class SharedPhysicsSystem
         }
 
         // Lupine: its parked contacts go back to the contact scan.
-        if (body.Awake)
+        if (body.Awake && !body.WakeOnUnpause)
             WakeContacts(body);
     }
 

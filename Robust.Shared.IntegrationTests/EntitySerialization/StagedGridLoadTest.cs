@@ -14,6 +14,8 @@ using Robust.Shared.Map;
 using Robust.Shared.Serialization.Markdown.Mapping;
 using Robust.Shared.IoC;
 using Robust.Shared.Maths;
+using Robust.Shared.Physics.Components;
+using Robust.Shared.Physics.Systems;
 using Robust.Shared.Player;
 using Robust.Shared.Timing;
 using Robust.UnitTesting.Shared.GameState;
@@ -517,5 +519,88 @@ internal sealed class StagedGridLoadTest : RobustIntegrationTest
         });
 
         Assert.That(fullStates, Is.Zero, "the client requested a full state");
+    }
+
+    /// <summary>
+    /// Lupine: the bodies of a staged load are paused as they start, which parks them, and that pause ends without an
+    /// event. They have to be simulated afterwards all the same.
+    /// </summary>
+    [Test]
+    public async Task BodiesAreSimulatedOnceLoaded()
+    {
+        // The engine has no collision flags, without which a fixture can't be saved. So the file is made with an entity
+        // that has none, and loaded as one that does.
+        const string body = @"
+- type: entity
+  id: StagedStandIn
+
+- type: entity
+  id: StagedBody
+  components:
+  - type: Physics
+    bodyType: Dynamic
+  - type: Fixtures
+    fixtures:
+      fix1:
+        shape:
+          !type:PhysShapeCircle
+          radius: 0.35
+";
+
+        var server = StartServer(new ServerIntegrationOptions { Pool = false, ExtraPrototypes = Prototypes + body });
+        await server.WaitIdleAsync();
+
+        var entMan = server.EntMan;
+        var mapSys = server.System<SharedMapSystem>();
+        var physics = server.System<SharedPhysicsSystem>();
+        var loader = server.System<MapLoaderSystem>();
+        SerializationTestHelper.LoadTileDefs(server.ProtoMan, server.ResolveDependency<ITileDefinitionManager>(), "space");
+        var tile = new Tile(server.ProtoMan.Index<TileDef>("a").TileId);
+
+        EntityUid grid = default;
+        string yaml = default!;
+        await server.WaitPost(() =>
+        {
+            var made = mapSys.CreateGridEntity(mapSys.CreateMap());
+            grid = made.Owner;
+            mapSys.SetTile(grid, made.Comp, Vector2i.Zero, tile);
+            var child = entMan.SpawnEntity("StagedStandIn", new EntityCoordinates(grid, new Vector2(0.5f, 0.5f)));
+
+            using var writer = new StringWriter();
+            Assert.That(loader.TrySaveGrid(grid, writer));
+            yaml = writer.ToString().Replace("StagedStandIn", "StagedBody");
+            entMan.DeleteEntity(child);
+        });
+
+        Assert.That(MapLoaderSystem.TryParse(new StringReader(yaml), out var data));
+        StagedGridLoad load = default!;
+        await server.WaitPost(() => load = loader.BeginLoadOntoGrid(data!, "bodies", grid));
+
+        var done = false;
+        for (var steps = 0; !done; steps++)
+        {
+            Assert.That(steps, Is.LessThan(100), "the load never finished");
+            await server.WaitPost(() =>
+            {
+                done = loader.StepLoad(load, TimeSpan.Zero);
+                if (!done)
+                    Assert.That(physics.AwakeBodies, Is.Empty, "a half-built body is in the awake set");
+            });
+            await server.WaitRunTicks(1);
+        }
+
+        await server.WaitAssertion(() =>
+        {
+            Assert.That(load.State, Is.EqualTo(StagedLoadState.Done));
+            var child = entMan.GetComponent<TransformComponent>(grid)._children.Single();
+            var loaded = entMan.GetComponent<PhysicsComponent>(child);
+            Assert.Multiple(() =>
+            {
+                Assert.That(entMan.IsPaused(child), Is.False);
+                Assert.That(loaded.Awake, Is.True);
+                Assert.That(loaded.WakeOnUnpause, Is.False);
+                Assert.That(physics.AwakeBodies.Any(ent => ent.Owner == child), "the body stayed out of the awake set");
+            });
+        });
     }
 }

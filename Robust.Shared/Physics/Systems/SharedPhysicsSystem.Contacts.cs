@@ -110,8 +110,9 @@ public abstract partial class SharedPhysicsSystem
      * so the scan visits contacts in the order upstream did.
      *
      * One exception: a body parked by a pause (WakeOnUnpause) counts as inactive, though upstream would scan its
-     * contacts. Paused bodies aren't simulated, so the result only differs for a paused entity moved by hand, whose
-     * touching state updates when it is unpaused (OnPhysicsUnpaused wakes its contacts).
+     * contacts. Paused bodies aren't simulated, so the result only differs for a paused entity moved by hand or made
+     * where it already touches something, whose touching state updates when it is unpaused (UnparkBody wakes its
+     * contacts).
      */
 
     /// <summary>
