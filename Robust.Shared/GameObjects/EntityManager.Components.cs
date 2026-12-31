@@ -9,7 +9,6 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
-using Arch.LowLevel.Jagged;
 using JetBrains.Annotations;
 using Robust.Shared.GameStates;
 using Robust.Shared.Log;
@@ -38,7 +37,6 @@ namespace Robust.Shared.GameObjects
         private const int ComponentCollectionCapacity = 1024;
         private const int EntityCapacity = 1024;
         private const int NetComponentCapacity = 8;
-        private const int DenseBucketSize = 256;
 
         private FrozenDictionary<Type, Dictionary<EntityUid, IComponent>> _entTraitDict
             = FrozenDictionary<Type, Dictionary<EntityUid, IComponent>>.Empty;
@@ -46,7 +44,7 @@ namespace Robust.Shared.GameObjects
         private Dictionary<EntityUid, IComponent>[] _entTraitArray
             = Array.Empty<Dictionary<EntityUid, IComponent>>();
 
-        private SparseJaggedArray<IComponent>[] _entTraitJaggedArray = Array.Empty<SparseJaggedArray<IComponent>>();
+        private DenseComponentStore[] _entTraitJaggedArray = Array.Empty<DenseComponentStore>();
 
         private readonly HashSet<IComponent> _deleteSet = new(TypeCapacity);
 
@@ -135,7 +133,7 @@ namespace Robust.Shared.GameObjects
                 foreach (ref var array in _entTraitJaggedArray.AsSpan())
                 {
                     // ReSharper disable once NullCoalescingConditionIsAlwaysNotNullAccordingToAPIContract
-                    array ??= new SparseJaggedArray<IComponent>(DenseBucketSize);
+                    array ??= new DenseComponentStore();
                 }
             }
             _entTraitDict = traitDict.ToFrozenDictionary();
@@ -457,9 +455,7 @@ namespace Robust.Shared.GameObjects
             var denseIndex = GetDenseIndex(reg.Idx);
             if (denseIndex >= 0)
             {
-                var array = _entTraitJaggedArray[denseIndex];
-                array.EnsureCapacity(uid.Id);
-                array.Add(uid.Id, component);
+                _entTraitJaggedArray[denseIndex].Add(uid.Id, (Component) (IComponent) component);
             }
 
 
@@ -899,7 +895,7 @@ namespace Robust.Shared.GameObjects
         public bool HasComponent<T>(EntityUid uid) where T : IComponent
         {
             if (CompIdx.GetDense<T>())
-                return _entTraitJaggedArray[DenseComponent<T>.Index].ContainsKey(uid.Id);
+                return _entTraitJaggedArray[DenseComponent<T>.Index].Get(uid.Id) != null;
 
             var dict = _entTraitArray[CompIdx.ArrayIndex<T>()];
             DebugTools.Assert(dict != null, $"Unknown component: {typeof(T).Name}");
@@ -1029,7 +1025,7 @@ namespace Robust.Shared.GameObjects
         public T GetComponent<T>(EntityUid uid) where T : IComponent
         {
             if (CompIdx.GetDense<T>())
-                return (T) _entTraitJaggedArray[DenseComponent<T>.Index][uid.Id];
+                return _entTraitJaggedArray[DenseComponent<T>.Index].Get<T>(uid.Id)!;
 
             var dict = _entTraitArray[CompIdx.ArrayIndex<T>()];
             DebugTools.Assert(dict != null, $"Unknown component: {typeof(T).Name}");
@@ -1099,19 +1095,7 @@ namespace Robust.Shared.GameObjects
         public bool TryGetComponent<T>(EntityUid uid, [NotNullWhen(true)] out T? component) where T : IComponent?
         {
             if (CompIdx.GetDense<T>())
-            {
-                if (_entTraitJaggedArray[DenseComponent<T>.Index].TryGetValue(uid.Id, out IComponent denseComp))
-                {
-                    if (!denseComp.Deleted)
-                    {
-                        component = (T)denseComp;
-                        return true;
-                    }
-                }
-
-                component = default;
-                return false;
-            }
+                return _entTraitJaggedArray[DenseComponent<T>.Index].TryGet(uid.Id, out component);
 
             var dict = _entTraitArray[CompIdx.ArrayIndex<T>()];
             DebugTools.Assert(dict != null, $"Unknown component: {typeof(T).Name}");
@@ -1348,7 +1332,7 @@ namespace Robust.Shared.GameObjects
             var comps = _entTraitArray[CompIdx.ArrayIndex<TComp1>()];
             DebugTools.Assert(comps != null, $"Unknown component: {typeof(TComp1).Name}");
 
-            SparseJaggedArray<IComponent>? jaggedArray = null;
+            DenseComponentStore? jaggedArray = null;
             if (CompIdx.GetDense<TComp1>())
                 jaggedArray = _entTraitJaggedArray[DenseComponent<TComp1>.Index];
 
@@ -1365,7 +1349,7 @@ namespace Robust.Shared.GameObjects
             var comps = _entTraitArray[CompIdx.ArrayIndex<TComp>()];
             DebugTools.Assert(comps != null, $"Unknown component: {typeof(TComp).Name}");
 
-            SparseJaggedArray<IComponent>? jaggedArray = null;
+            DenseComponentStore? jaggedArray = null;
             if (CompIdx.GetDense<TComp>())
                 jaggedArray = _entTraitJaggedArray[DenseComponent<TComp>.Index];
 
@@ -1611,7 +1595,7 @@ namespace Robust.Shared.GameObjects
         {
             var trait1 = _entTraitArray[CompIdx.ArrayIndex<TComp1>()];
 
-            SparseJaggedArray<IComponent>? jaggedArray = null;
+            DenseComponentStore? jaggedArray = null;
             if (CompIdx.GetDense<TComp1>())
                 jaggedArray = _entTraitJaggedArray[DenseComponent<TComp1>.Index];
 
@@ -1625,11 +1609,11 @@ namespace Robust.Shared.GameObjects
             var trait1 = _entTraitArray[CompIdx.ArrayIndex<TComp1>()];
             var trait2 = _entTraitArray[CompIdx.ArrayIndex<TComp2>()];
 
-            SparseJaggedArray<IComponent>? jaggedArray1 = null;
+            DenseComponentStore? jaggedArray1 = null;
             if (CompIdx.GetDense<TComp1>())
                 jaggedArray1 = _entTraitJaggedArray[DenseComponent<TComp1>.Index];
 
-            SparseJaggedArray<IComponent>? jaggedArray2 = null;
+            DenseComponentStore? jaggedArray2 = null;
             if (CompIdx.GetDense<TComp2>())
                 jaggedArray2 = _entTraitJaggedArray[DenseComponent<TComp2>.Index];
 
@@ -1645,15 +1629,15 @@ namespace Robust.Shared.GameObjects
             var trait2 = _entTraitArray[CompIdx.ArrayIndex<TComp2>()];
             var trait3 = _entTraitArray[CompIdx.ArrayIndex<TComp3>()];
 
-            SparseJaggedArray<IComponent>? jaggedArray1 = null;
+            DenseComponentStore? jaggedArray1 = null;
             if (CompIdx.GetDense<TComp1>())
                 jaggedArray1 = _entTraitJaggedArray[DenseComponent<TComp1>.Index];
 
-            SparseJaggedArray<IComponent>? jaggedArray2 = null;
+            DenseComponentStore? jaggedArray2 = null;
             if (CompIdx.GetDense<TComp2>())
                 jaggedArray2 = _entTraitJaggedArray[DenseComponent<TComp2>.Index];
 
-            SparseJaggedArray<IComponent>? jaggedArray3 = null;
+            DenseComponentStore? jaggedArray3 = null;
             if (CompIdx.GetDense<TComp3>())
                 jaggedArray3 = _entTraitJaggedArray[DenseComponent<TComp3>.Index];
 
@@ -1671,19 +1655,19 @@ namespace Robust.Shared.GameObjects
             var trait3 = _entTraitArray[CompIdx.ArrayIndex<TComp3>()];
             var trait4 = _entTraitArray[CompIdx.ArrayIndex<TComp4>()];
 
-            SparseJaggedArray<IComponent>? jaggedArray1 = null;
+            DenseComponentStore? jaggedArray1 = null;
             if (CompIdx.GetDense<TComp1>())
                 jaggedArray1 = _entTraitJaggedArray[DenseComponent<TComp1>.Index];
 
-            SparseJaggedArray<IComponent>? jaggedArray2 = null;
+            DenseComponentStore? jaggedArray2 = null;
             if (CompIdx.GetDense<TComp2>())
                 jaggedArray2 = _entTraitJaggedArray[DenseComponent<TComp2>.Index];
 
-            SparseJaggedArray<IComponent>? jaggedArray3 = null;
+            DenseComponentStore? jaggedArray3 = null;
             if (CompIdx.GetDense<TComp3>())
                 jaggedArray3 = _entTraitJaggedArray[DenseComponent<TComp3>.Index];
 
-            SparseJaggedArray<IComponent>? jaggedArray4 = null;
+            DenseComponentStore? jaggedArray4 = null;
             if (CompIdx.GetDense<TComp4>())
                 jaggedArray4 = _entTraitJaggedArray[DenseComponent<TComp4>.Index];
 
@@ -1695,7 +1679,7 @@ namespace Robust.Shared.GameObjects
         {
             var trait1 = _entTraitArray[CompIdx.ArrayIndex<TComp1>()];
 
-            SparseJaggedArray<IComponent>? jaggedArray = null;
+            DenseComponentStore? jaggedArray = null;
             if (CompIdx.GetDense<TComp1>())
                 jaggedArray = _entTraitJaggedArray[DenseComponent<TComp1>.Index];
 
@@ -1709,11 +1693,11 @@ namespace Robust.Shared.GameObjects
             var trait1 = _entTraitArray[CompIdx.ArrayIndex<TComp1>()];
             var trait2 = _entTraitArray[CompIdx.ArrayIndex<TComp2>()];
 
-            SparseJaggedArray<IComponent>? jaggedArray1 = null;
+            DenseComponentStore? jaggedArray1 = null;
             if (CompIdx.GetDense<TComp1>())
                 jaggedArray1 = _entTraitJaggedArray[DenseComponent<TComp1>.Index];
 
-            SparseJaggedArray<IComponent>? jaggedArray2 = null;
+            DenseComponentStore? jaggedArray2 = null;
             if (CompIdx.GetDense<TComp2>())
                 jaggedArray2 = _entTraitJaggedArray[DenseComponent<TComp2>.Index];
 
@@ -1729,15 +1713,15 @@ namespace Robust.Shared.GameObjects
             var trait2 = _entTraitArray[CompIdx.ArrayIndex<TComp2>()];
             var trait3 = _entTraitArray[CompIdx.ArrayIndex<TComp3>()];
 
-            SparseJaggedArray<IComponent>? jaggedArray1 = null;
+            DenseComponentStore? jaggedArray1 = null;
             if (CompIdx.GetDense<TComp1>())
                 jaggedArray1 = _entTraitJaggedArray[DenseComponent<TComp1>.Index];
 
-            SparseJaggedArray<IComponent>? jaggedArray2 = null;
+            DenseComponentStore? jaggedArray2 = null;
             if (CompIdx.GetDense<TComp2>())
                 jaggedArray2 = _entTraitJaggedArray[DenseComponent<TComp2>.Index];
 
-            SparseJaggedArray<IComponent>? jaggedArray3 = null;
+            DenseComponentStore? jaggedArray3 = null;
             if (CompIdx.GetDense<TComp3>())
                 jaggedArray3 = _entTraitJaggedArray[DenseComponent<TComp3>.Index];
 
@@ -1755,19 +1739,19 @@ namespace Robust.Shared.GameObjects
             var trait3 = _entTraitArray[CompIdx.ArrayIndex<TComp3>()];
             var trait4 = _entTraitArray[CompIdx.ArrayIndex<TComp4>()];
 
-            SparseJaggedArray<IComponent>? jaggedArray1 = null;
+            DenseComponentStore? jaggedArray1 = null;
             if (CompIdx.GetDense<TComp1>())
                 jaggedArray1 = _entTraitJaggedArray[DenseComponent<TComp1>.Index];
 
-            SparseJaggedArray<IComponent>? jaggedArray2 = null;
+            DenseComponentStore? jaggedArray2 = null;
             if (CompIdx.GetDense<TComp2>())
                 jaggedArray2 = _entTraitJaggedArray[DenseComponent<TComp2>.Index];
 
-            SparseJaggedArray<IComponent>? jaggedArray3 = null;
+            DenseComponentStore? jaggedArray3 = null;
             if (CompIdx.GetDense<TComp3>())
                 jaggedArray3 = _entTraitJaggedArray[DenseComponent<TComp3>.Index];
 
-            SparseJaggedArray<IComponent>? jaggedArray4 = null;
+            DenseComponentStore? jaggedArray4 = null;
             if (CompIdx.GetDense<TComp4>())
                 jaggedArray4 = _entTraitJaggedArray[DenseComponent<TComp4>.Index];
 
@@ -2087,9 +2071,9 @@ namespace Robust.Shared.GameObjects
     {
         private readonly EntityManager _entMan;
         private readonly Dictionary<EntityUid, IComponent> _traitDict;
-        private readonly SparseJaggedArray<IComponent>? _jaggedArray;
+        private readonly DenseComponentStore? _jaggedArray;
 
-        internal EntityQuery(EntityManager entMan, Dictionary<EntityUid, IComponent> traitDict, SparseJaggedArray<IComponent>? jaggedArray)
+        internal EntityQuery(EntityManager entMan, Dictionary<EntityUid, IComponent> traitDict, DenseComponentStore? jaggedArray)
         {
             _entMan = entMan;
             _traitDict = traitDict;
@@ -2113,7 +2097,7 @@ namespace Robust.Shared.GameObjects
         public TComp1 GetComponent(EntityUid uid)
         {
             if (_jaggedArray != null)
-                return (TComp1) _jaggedArray[uid.Id];
+                return _jaggedArray.Get<TComp1>(uid.Id)!;
 
             if (_traitDict.TryGetValue(uid, out var comp) && !comp.Deleted)
                 return (TComp1) comp;
@@ -2126,7 +2110,7 @@ namespace Robust.Shared.GameObjects
         public Entity<TComp1> Get(EntityUid uid)
         {
             if (_jaggedArray != null)
-                return new Entity<TComp1>(uid, (TComp1) _jaggedArray[uid.Id]);
+                return new Entity<TComp1>(uid, _jaggedArray.Get<TComp1>(uid.Id)!);
 
             if (_traitDict.TryGetValue(uid, out var comp) && !comp.Deleted)
                 return new Entity<TComp1>(uid, (TComp1) comp);
@@ -2169,13 +2153,7 @@ namespace Robust.Shared.GameObjects
         public bool TryGetComponent(EntityUid uid, [NotNullWhen(true)] out TComp1? component)
         {
             if (_jaggedArray != null)
-            {
-                if (_jaggedArray.TryGetValue(uid.Id, out IComponent denseComp) && !denseComp.Deleted)
-                {
-                    component = (TComp1) denseComp;
-                    return true;
-                }
-            }
+                return _jaggedArray.TryGet(uid.Id, out component);
 
             if (_traitDict.TryGetValue(uid, out var comp) && !comp.Deleted)
             {
@@ -2226,9 +2204,7 @@ namespace Robust.Shared.GameObjects
         public bool HasComponent(EntityUid uid)
         {
             if (_jaggedArray != null)
-            {
-                return _jaggedArray.TryGetValue(uid.Id, out IComponent denseComp) && !denseComp.Deleted;
-            }
+                return _jaggedArray.TryGet<TComp1>(uid.Id, out _);
 
             return _traitDict.TryGetValue(uid, out var comp) && !comp.Deleted;
         }
@@ -2260,14 +2236,10 @@ namespace Robust.Shared.GameObjects
 
             if (_jaggedArray != null)
             {
-                if (_jaggedArray.TryGetValue(uid.Id, out IComponent denseComp) && !denseComp.Deleted)
-                {
-                    component = (TComp1)denseComp;
+                if (_jaggedArray.TryGet(uid.Id, out component))
                     return true;
-                }
             }
-
-            if (_traitDict.TryGetValue(uid, out var comp) && !comp.Deleted)
+            else if (_traitDict.TryGetValue(uid, out var comp) && !comp.Deleted)
             {
                 component = (TComp1)comp;
                 return true;
@@ -2418,8 +2390,8 @@ namespace Robust.Shared.GameObjects
         {
             if (_jaggedArray != null)
             {
-                if (_jaggedArray.TryGetValue(uid.Id, out IComponent denseComp))
-                    return (TComp1) denseComp;
+                if (_jaggedArray.TryGetEvenDeleted<TComp1>(uid.Id, out var denseComp))
+                    return denseComp;
             }
             else if (_traitDict.TryGetValue(uid, out var comp))
                 return (TComp1) comp;
@@ -2451,16 +2423,7 @@ namespace Robust.Shared.GameObjects
         internal bool TryGetComponentInternal(EntityUid uid, [NotNullWhen(true)] out TComp1? component)
         {
             if (_jaggedArray != null)
-            {
-                if (_jaggedArray.TryGetValue(uid.Id, out IComponent denseComp))
-                {
-                    component = (TComp1) denseComp;
-                    return true;
-                }
-
-                component = default;
-                return false;
-            }
+                return _jaggedArray.TryGetEvenDeleted(uid.Id, out component);
 
             if (_traitDict.TryGetValue(uid, out var comp))
             {
@@ -2480,9 +2443,7 @@ namespace Robust.Shared.GameObjects
         internal bool HasComponentInternal(EntityUid uid)
         {
             if (_jaggedArray != null)
-            {
-                return _jaggedArray.TryGetValue(uid.Id, out IComponent denseComp) && !denseComp.Deleted;
-            }
+                return _jaggedArray.TryGet<TComp1>(uid.Id, out _);
 
             return _traitDict.TryGetValue(uid, out var comp) && !comp.Deleted;
         }
@@ -2502,11 +2463,8 @@ namespace Robust.Shared.GameObjects
 
             if (_jaggedArray != null)
             {
-                if (_jaggedArray.TryGetValue(uid.Id, out IComponent denseComp))
-                {
-                    component = (TComp1)denseComp;
+                if (_jaggedArray.TryGetEvenDeleted(uid.Id, out component))
                     return true;
-                }
             }
             else if (_traitDict.TryGetValue(uid, out var comp))
             {
@@ -2666,6 +2624,35 @@ namespace Robust.Shared.GameObjects
     #region Query
 
     /// <summary>
+    /// Lupine: how a query over several components finds the second and later ones.
+    /// </summary>
+    internal static class QueryLookup
+    {
+        /// <summary>
+        /// Gets a component that isn't deleted, from the dense store if its type has one and from the dictionary if not.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static bool TryGet<T>(
+            Dictionary<EntityUid, IComponent> dict,
+            DenseComponentStore? dense,
+            EntityUid uid,
+            [NotNullWhen(true)] out T? comp) where T : IComponent
+        {
+            if (dense != null)
+                return dense.TryGet(uid.Id, out comp);
+
+            if (dict.TryGetValue(uid, out var found) && !found.Deleted)
+            {
+                comp = (T) found;
+                return true;
+            }
+
+            comp = default;
+            return false;
+        }
+    }
+
+    /// <summary>
     ///     Iterates all entities that have the given components, including the components themselves, but only if
     ///     the entity they're on is not <see cref="EntitySystem.Paused">Paused</see>.
     /// </summary>
@@ -2700,12 +2687,12 @@ namespace Robust.Shared.GameObjects
     {
         private Dictionary<EntityUid, IComponent>.Enumerator _traitDict;
         private readonly EntityQuery<MetaDataComponent> _metaQuery;
-        private readonly SparseJaggedArray<IComponent>? _jaggedArray;
+        private readonly DenseComponentStore? _jaggedArray;
 
         public EntityQueryEnumerator(
             Dictionary<EntityUid, IComponent> traitDict,
             EntityQuery<MetaDataComponent> metaQuery,
-            SparseJaggedArray<IComponent>? jaggedArray = null)
+            DenseComponentStore? jaggedArray = null)
         {
             _traitDict = traitDict.GetEnumerator();
             _metaQuery = metaQuery;
@@ -2789,15 +2776,15 @@ namespace Robust.Shared.GameObjects
         private Dictionary<EntityUid, IComponent>.Enumerator _traitDict;
         private readonly Dictionary<EntityUid, IComponent> _traitDict2;
         private readonly EntityQuery<MetaDataComponent> _metaQuery;
-        private readonly SparseJaggedArray<IComponent>? _jaggedArray1;
-        private readonly SparseJaggedArray<IComponent>? _jaggedArray2;
+        private readonly DenseComponentStore? _jaggedArray1;
+        private readonly DenseComponentStore? _jaggedArray2;
 
         public EntityQueryEnumerator(
             Dictionary<EntityUid, IComponent> traitDict,
             Dictionary<EntityUid, IComponent> traitDict2,
             EntityQuery<MetaDataComponent> metaQuery,
-            SparseJaggedArray<IComponent>? jaggedArray1 = null,
-            SparseJaggedArray<IComponent>? jaggedArray2 = null)
+            DenseComponentStore? jaggedArray1 = null,
+            DenseComponentStore? jaggedArray2 = null)
         {
             _traitDict = traitDict.GetEnumerator();
             _traitDict2 = traitDict2;
@@ -2832,14 +2819,13 @@ namespace Robust.Shared.GameObjects
                     continue;
                 }
 
-                if (!_traitDict2.TryGetValue(current.Key, out var comp2Obj) || comp2Obj.Deleted)
+                if (!QueryLookup.TryGet(_traitDict2, _jaggedArray2, current.Key, out comp2))
                 {
                     continue;
                 }
 
                 uid = current.Key;
                 comp1 = (TComp1)current.Value;
-                comp2 = (TComp2)comp2Obj;
                 return true;
             }
         }
@@ -2888,18 +2874,18 @@ namespace Robust.Shared.GameObjects
         private readonly Dictionary<EntityUid, IComponent> _traitDict2;
         private readonly Dictionary<EntityUid, IComponent> _traitDict3;
         private readonly EntityQuery<MetaDataComponent> _metaQuery;
-        private readonly SparseJaggedArray<IComponent>? _jaggedArray1;
-        private readonly SparseJaggedArray<IComponent>? _jaggedArray2;
-        private readonly SparseJaggedArray<IComponent>? _jaggedArray3;
+        private readonly DenseComponentStore? _jaggedArray1;
+        private readonly DenseComponentStore? _jaggedArray2;
+        private readonly DenseComponentStore? _jaggedArray3;
 
         public EntityQueryEnumerator(
             Dictionary<EntityUid, IComponent> traitDict,
             Dictionary<EntityUid, IComponent> traitDict2,
             Dictionary<EntityUid, IComponent> traitDict3,
             EntityQuery<MetaDataComponent> metaQuery,
-            SparseJaggedArray<IComponent>? jaggedArray1 = null,
-            SparseJaggedArray<IComponent>? jaggedArray2 = null,
-            SparseJaggedArray<IComponent>? jaggedArray3 = null)
+            DenseComponentStore? jaggedArray1 = null,
+            DenseComponentStore? jaggedArray2 = null,
+            DenseComponentStore? jaggedArray3 = null)
         {
             _traitDict = traitDict.GetEnumerator();
             _traitDict2 = traitDict2;
@@ -2938,20 +2924,18 @@ namespace Robust.Shared.GameObjects
                     continue;
                 }
 
-                if (!_traitDict2.TryGetValue(current.Key, out var comp2Obj) || comp2Obj.Deleted)
+                if (!QueryLookup.TryGet(_traitDict2, _jaggedArray2, current.Key, out comp2))
                 {
                     continue;
                 }
 
-                if (!_traitDict3.TryGetValue(current.Key, out var comp3Obj) || comp3Obj.Deleted)
+                if (!QueryLookup.TryGet(_traitDict3, _jaggedArray3, current.Key, out comp3))
                 {
                     continue;
                 }
 
                 uid = current.Key;
                 comp1 = (TComp1)current.Value;
-                comp2 = (TComp2)comp2Obj;
-                comp3 = (TComp3)comp3Obj;
                 return true;
             }
         }
@@ -3005,10 +2989,10 @@ namespace Robust.Shared.GameObjects
         private readonly Dictionary<EntityUid, IComponent> _traitDict3;
         private readonly Dictionary<EntityUid, IComponent> _traitDict4;
         private readonly EntityQuery<MetaDataComponent> _metaQuery;
-        private readonly SparseJaggedArray<IComponent>? _jaggedArray1;
-        private readonly SparseJaggedArray<IComponent>? _jaggedArray2;
-        private readonly SparseJaggedArray<IComponent>? _jaggedArray3;
-        private readonly SparseJaggedArray<IComponent>? _jaggedArray4;
+        private readonly DenseComponentStore? _jaggedArray1;
+        private readonly DenseComponentStore? _jaggedArray2;
+        private readonly DenseComponentStore? _jaggedArray3;
+        private readonly DenseComponentStore? _jaggedArray4;
 
         public EntityQueryEnumerator(
             Dictionary<EntityUid, IComponent> traitDict,
@@ -3016,10 +3000,10 @@ namespace Robust.Shared.GameObjects
             Dictionary<EntityUid, IComponent> traitDict3,
             Dictionary<EntityUid, IComponent> traitDict4,
             EntityQuery<MetaDataComponent> metaQuery,
-            SparseJaggedArray<IComponent>? jaggedArray1 = null,
-            SparseJaggedArray<IComponent>? jaggedArray2 = null,
-            SparseJaggedArray<IComponent>? jaggedArray3 = null,
-            SparseJaggedArray<IComponent>? jaggedArray4 = null)
+            DenseComponentStore? jaggedArray1 = null,
+            DenseComponentStore? jaggedArray2 = null,
+            DenseComponentStore? jaggedArray3 = null,
+            DenseComponentStore? jaggedArray4 = null)
         {
             _traitDict = traitDict.GetEnumerator();
             _traitDict2 = traitDict2;
@@ -3062,26 +3046,23 @@ namespace Robust.Shared.GameObjects
                     continue;
                 }
 
-                if (!_traitDict2.TryGetValue(current.Key, out var comp2Obj) || comp2Obj.Deleted)
+                if (!QueryLookup.TryGet(_traitDict2, _jaggedArray2, current.Key, out comp2))
                 {
                     continue;
                 }
 
-                if (!_traitDict3.TryGetValue(current.Key, out var comp3Obj) || comp3Obj.Deleted)
+                if (!QueryLookup.TryGet(_traitDict3, _jaggedArray3, current.Key, out comp3))
                 {
                     continue;
                 }
 
-                if (!_traitDict4.TryGetValue(current.Key, out var comp4Obj) || comp4Obj.Deleted)
+                if (!QueryLookup.TryGet(_traitDict4, _jaggedArray4, current.Key, out comp4))
                 {
                     continue;
                 }
 
                 uid = current.Key;
                 comp1 = (TComp1)current.Value;
-                comp2 = (TComp2)comp2Obj;
-                comp3 = (TComp3)comp3Obj;
-                comp4 = (TComp4)comp4Obj;
                 return true;
             }
         }
@@ -3162,11 +3143,11 @@ namespace Robust.Shared.GameObjects
         where TComp1 : IComponent
     {
         private Dictionary<EntityUid, IComponent>.Enumerator _traitDict;
-        private readonly SparseJaggedArray<IComponent>? _jaggedArray;
+        private readonly DenseComponentStore? _jaggedArray;
 
         public AllEntityQueryEnumerator(
             Dictionary<EntityUid, IComponent> traitDict,
-            SparseJaggedArray<IComponent>? jaggedArray = null)
+            DenseComponentStore? jaggedArray = null)
         {
             _traitDict = traitDict.GetEnumerator();
             _jaggedArray = jaggedArray;
@@ -3238,14 +3219,14 @@ namespace Robust.Shared.GameObjects
     {
         private Dictionary<EntityUid, IComponent>.Enumerator _traitDict;
         private readonly Dictionary<EntityUid, IComponent> _traitDict2;
-        private readonly SparseJaggedArray<IComponent>? _jaggedArray1;
-        private readonly SparseJaggedArray<IComponent>? _jaggedArray2;
+        private readonly DenseComponentStore? _jaggedArray1;
+        private readonly DenseComponentStore? _jaggedArray2;
 
         public AllEntityQueryEnumerator(
             Dictionary<EntityUid, IComponent> traitDict,
             Dictionary<EntityUid, IComponent> traitDict2,
-            SparseJaggedArray<IComponent>? jaggedArray1 = null,
-            SparseJaggedArray<IComponent>? jaggedArray2 = null)
+            DenseComponentStore? jaggedArray1 = null,
+            DenseComponentStore? jaggedArray2 = null)
         {
             _traitDict = traitDict.GetEnumerator();
             _traitDict2 = traitDict2;
@@ -3273,14 +3254,13 @@ namespace Robust.Shared.GameObjects
                     continue;
                 }
 
-                if (!_traitDict2.TryGetValue(current.Key, out var comp2Obj) || comp2Obj.Deleted)
+                if (!QueryLookup.TryGet(_traitDict2, _jaggedArray2, current.Key, out comp2))
                 {
                     continue;
                 }
 
                 uid = current.Key;
                 comp1 = (TComp1)current.Value;
-                comp2 = (TComp2)comp2Obj;
                 return true;
             }
         }
@@ -3328,17 +3308,17 @@ namespace Robust.Shared.GameObjects
         private Dictionary<EntityUid, IComponent>.Enumerator _traitDict;
         private readonly Dictionary<EntityUid, IComponent> _traitDict2;
         private readonly Dictionary<EntityUid, IComponent> _traitDict3;
-        private readonly SparseJaggedArray<IComponent>? _jaggedArray1;
-        private readonly SparseJaggedArray<IComponent>? _jaggedArray2;
-        private readonly SparseJaggedArray<IComponent>? _jaggedArray3;
+        private readonly DenseComponentStore? _jaggedArray1;
+        private readonly DenseComponentStore? _jaggedArray2;
+        private readonly DenseComponentStore? _jaggedArray3;
 
         public AllEntityQueryEnumerator(
             Dictionary<EntityUid, IComponent> traitDict,
             Dictionary<EntityUid, IComponent> traitDict2,
             Dictionary<EntityUid, IComponent> traitDict3,
-            SparseJaggedArray<IComponent>? jaggedArray1 = null,
-            SparseJaggedArray<IComponent>? jaggedArray2 = null,
-            SparseJaggedArray<IComponent>? jaggedArray3 = null)
+            DenseComponentStore? jaggedArray1 = null,
+            DenseComponentStore? jaggedArray2 = null,
+            DenseComponentStore? jaggedArray3 = null)
         {
             _traitDict = traitDict.GetEnumerator();
             _traitDict2 = traitDict2;
@@ -3369,20 +3349,18 @@ namespace Robust.Shared.GameObjects
                     continue;
                 }
 
-                if (!_traitDict2.TryGetValue(current.Key, out var comp2Obj) || comp2Obj.Deleted)
+                if (!QueryLookup.TryGet(_traitDict2, _jaggedArray2, current.Key, out comp2))
                 {
                     continue;
                 }
 
-                if (!_traitDict3.TryGetValue(current.Key, out var comp3Obj) || comp3Obj.Deleted)
+                if (!QueryLookup.TryGet(_traitDict3, _jaggedArray3, current.Key, out comp3))
                 {
                     continue;
                 }
 
                 uid = current.Key;
                 comp1 = (TComp1)current.Value;
-                comp2 = (TComp2)comp2Obj;
-                comp3 = (TComp3)comp3Obj;
                 return true;
             }
         }
@@ -3435,20 +3413,20 @@ namespace Robust.Shared.GameObjects
         private readonly Dictionary<EntityUid, IComponent> _traitDict2;
         private readonly Dictionary<EntityUid, IComponent> _traitDict3;
         private readonly Dictionary<EntityUid, IComponent> _traitDict4;
-        private readonly SparseJaggedArray<IComponent>? _jaggedArray1;
-        private readonly SparseJaggedArray<IComponent>? _jaggedArray2;
-        private readonly SparseJaggedArray<IComponent>? _jaggedArray3;
-        private readonly SparseJaggedArray<IComponent>? _jaggedArray4;
+        private readonly DenseComponentStore? _jaggedArray1;
+        private readonly DenseComponentStore? _jaggedArray2;
+        private readonly DenseComponentStore? _jaggedArray3;
+        private readonly DenseComponentStore? _jaggedArray4;
 
         public AllEntityQueryEnumerator(
             Dictionary<EntityUid, IComponent> traitDict,
             Dictionary<EntityUid, IComponent> traitDict2,
             Dictionary<EntityUid, IComponent> traitDict3,
             Dictionary<EntityUid, IComponent> traitDict4,
-            SparseJaggedArray<IComponent>? jaggedArray1 = null,
-            SparseJaggedArray<IComponent>? jaggedArray2 = null,
-            SparseJaggedArray<IComponent>? jaggedArray3 = null,
-            SparseJaggedArray<IComponent>? jaggedArray4 = null)
+            DenseComponentStore? jaggedArray1 = null,
+            DenseComponentStore? jaggedArray2 = null,
+            DenseComponentStore? jaggedArray3 = null,
+            DenseComponentStore? jaggedArray4 = null)
         {
             _traitDict = traitDict.GetEnumerator();
             _traitDict2 = traitDict2;
@@ -3482,26 +3460,23 @@ namespace Robust.Shared.GameObjects
                     continue;
                 }
 
-                if (!_traitDict2.TryGetValue(current.Key, out var comp2Obj) || comp2Obj.Deleted)
+                if (!QueryLookup.TryGet(_traitDict2, _jaggedArray2, current.Key, out comp2))
                 {
                     continue;
                 }
 
-                if (!_traitDict3.TryGetValue(current.Key, out var comp3Obj) || comp3Obj.Deleted)
+                if (!QueryLookup.TryGet(_traitDict3, _jaggedArray3, current.Key, out comp3))
                 {
                     continue;
                 }
 
-                if (!_traitDict4.TryGetValue(current.Key, out var comp4Obj) || comp4Obj.Deleted)
+                if (!QueryLookup.TryGet(_traitDict4, _jaggedArray4, current.Key, out comp4))
                 {
                     continue;
                 }
 
                 uid = current.Key;
                 comp1 = (TComp1)current.Value;
-                comp2 = (TComp2)comp2Obj;
-                comp3 = (TComp3)comp3Obj;
-                comp4 = (TComp4)comp4Obj;
                 return true;
             }
         }

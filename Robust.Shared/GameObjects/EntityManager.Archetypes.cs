@@ -68,7 +68,7 @@ public abstract partial class EntityManager
     {
         if (denseIndex >= 0)
         {
-            _entTraitJaggedArray[denseIndex].TryGetValue(uid.Id, out IComponent? dense);
+            var dense = _entTraitJaggedArray[denseIndex].Get(uid.Id);
             component = dense is { Deleted: false } ? dense : null;
             return component != null;
         }
