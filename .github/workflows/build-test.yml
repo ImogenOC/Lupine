@@ -1,13 +1,15 @@
 name: Build & Test
 
 on:
-  # Wolfgate: also test the Lupine branches and pull requests into them.
+  # Wolfgate: the Lupine version branches, and pull requests into them. A feature branch is tested by its pull request only.
   push:
-    branches: [master, 'wolfgate/**']
+    branches: [master, 'wolfgate/v[0-9]+']
   merge_group:
   pull_request:
     types: [ opened, reopened, synchronize, ready_for_review ]
     branches: [master, 'wolfgate/**']
+  # Wolfgate: a run can also be started by hand.
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
@@ -15,20 +17,23 @@ concurrency:
 
 jobs:
   build:
+    if: ${{ !github.event.pull_request.draft }}
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Wolfgate: GitHub paused this fork's workflows over their usage. A pull request runs on Linux, a merge on Windows too.
+        # macOS is left out: it hung until its time limit.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
 
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@v5
         with:
           submodules: true
 
       - name: Setup .NET Core
-        uses: actions/setup-dotnet@v4.1.0
+        uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
       - name: Install dependencies
@@ -40,7 +45,7 @@ jobs:
         run: dotnet test --no-build -- NUnit.ConsoleOut=0 NUnit.TestOutputXml="logs" NUnit.WorkDirectory="$(pwd)/test_results"
       - name: Archive NUnit3 test results.
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: nunit3-results-${{ matrix.os }}
           path: test_results/*
