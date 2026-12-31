@@ -17,6 +17,7 @@ internal sealed class ClientTransferManager : BaseTransferManager, ITransferMana
     private readonly IConfigurationManager _cfg;
     private readonly ITaskManager _taskManager; // Lupine
     private BaseTransferImpl? _transferImpl;
+    private INetChannel? _transferChannel;
 
     /// <summary>
     /// Lupine: whether the server has let us in, which it does once we have the files it sends first. Read from the
@@ -66,6 +67,7 @@ internal sealed class ClientTransferManager : BaseTransferManager, ITransferMana
         _transferImpl = null;
         _joined = false; // Lupine
         _switching = false;
+        _transferChannel = null;
     }
 
     /// <summary>Lupine: from here on, losing the transfer socket no longer ends the connection.</summary>
@@ -120,6 +122,15 @@ internal sealed class ClientTransferManager : BaseTransferManager, ITransferMana
             return;
         }
 
+        if (_transferChannel == message.MsgChannel)
+        {
+            message.MsgChannel.Disconnect("Transfer channel already initialized");
+            return;
+        }
+
+        // Left over if a previous connection failed during the handshake.
+        _transferImpl?.Dispose();
+
         BaseTransferImpl impl;
         if (message.HttpInfo is { } httpInfo)
         {
@@ -136,7 +147,25 @@ internal sealed class ClientTransferManager : BaseTransferManager, ITransferMana
         }
 
         _transferImpl = impl;
-        await _transferImpl.ClientInit(default);
+        _transferChannel = message.MsgChannel;
+
+        try
+        {
+            await impl.ClientInit(default);
+        }
+        catch (Exception e)
+        {
+            // Got disposed while connecting.
+            if (_transferImpl != impl)
+                return;
+
+            Sawmill.Error($"Error connecting transfer channel: {e}");
+            message.MsgChannel.Disconnect("Failed to connect transfer channel");
+            return;
+        }
+
+        if (_transferImpl != impl)
+            return;
 
         ClientHandshakeComplete?.Invoke();
     }
