@@ -144,6 +144,8 @@ internal sealed class LooseChildrenLookupTest(bool skip)
         world.Move(person, new Vector2(3, 4));
         world.AssertTrees();
 
+        // Emptied first: removing the component with things still in it trips a debug assert in DetachEntityInternal.
+        world.Containers.ShutdownContainer(world.Containers.GetContainer(person, "body"));
         world.EntMan.RemoveComponent<ContainerManagerComponent>(person);
         world.Move(person, new Vector2(5, 5));
         world.AssertTrees();
