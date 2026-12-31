@@ -10,12 +10,26 @@ namespace Robust.Shared.Physics.Systems;
 // it back. Its contacts with other parked or sleeping bodies leave the contact scan meanwhile. Bodies with IgnorePaused
 // keep simulating while paused and are never parked.
 //
+// Lupine: a body that wakes during a pause is parked as well. An entity made on a paused map is paused before its body
+// starts, so the pause event finds nothing to park. A pause that ends without an event has to call UnparkBody itself.
+//
 // Lupine: only on the server. A client takes the pause from a game state, which raises no event when it ends, so a body
 // parked there could stay out of the awake set.
 public abstract partial class SharedPhysicsSystem
 {
     /// <summary>See <see cref="CVars.PhysicsSleepPausedBodies"/>.</summary>
     private bool _sleepPausedBodies;
+
+    /// <summary>
+    /// Lupine: whether this body, if awake, belongs outside the awake set because its entity is paused.
+    /// </summary>
+    private bool ParksWhileAwake(EntityUid uid, PhysicsComponent body)
+    {
+        return _sleepPausedBodies
+               && !body.IgnorePaused
+               && EntityManager.MetaQuery.TryGetComponent(uid, out var meta)
+               && meta.EntityPaused;
+    }
 
     private void OnPhysicsPaused(EntityUid uid, PhysicsComponent body, ref EntityPausedEvent args)
     {
@@ -27,6 +41,14 @@ public abstract partial class SharedPhysicsSystem
     }
 
     private void OnPhysicsUnpaused(EntityUid uid, PhysicsComponent body, ref EntityUnpausedEvent args)
+    {
+        UnparkBody(uid, body);
+    }
+
+    /// <summary>
+    /// Lupine: puts a body parked by a pause back into the awake set. Does nothing to one that isn't parked.
+    /// </summary>
+    internal void UnparkBody(EntityUid uid, PhysicsComponent body)
     {
         if (!body.WakeOnUnpause)
             return;

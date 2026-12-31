@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using Robust.Shared.GameObjects;
+using Robust.Shared.Physics.Components;
+using Robust.Shared.Physics.Systems;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Timing;
 
@@ -125,6 +127,7 @@ public sealed partial class EntityDeserializer
             yield return false;
         }
 
+        var physics = EntMan.System<SharedPhysicsSystem>();
         foreach (var uid in _stagedHidden)
         {
             if (!_metaQuery.TryComp(uid, out var meta))
@@ -133,6 +136,10 @@ public sealed partial class EntityDeserializer
             // Dirtied: a state built since the entity started said it was paused.
             meta.PauseTime = null;
             EntMan.Dirty(uid, meta);
+
+            // Its body was parked when it woke, and the flag goes without the event that would put it back.
+            if (EntMan.TryGetComponent(uid, out PhysicsComponent? body))
+                physics.UnparkBody(uid, body);
         }
 
         _stagedHidden.Clear();

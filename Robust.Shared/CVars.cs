@@ -1881,10 +1881,11 @@ namespace Robust.Shared
             CVarDef.Create("physics.tree_metrics_interval", 30f, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
-        /// Whether pausing an entity parks its awake body outside the solver's awake set and the contact scan until it
-        /// is unpaused, so paused bodies cost nothing in the solver loops. The body stays awake with its velocity;
-        /// IgnorePaused bodies are never parked. The name predates parking. Never done on a client, which isn't told by an
-        /// event when a game state unpauses an entity.
+        /// Whether a paused entity's awake body is parked outside the solver's awake set and the contact scan until it
+        /// is unpaused, so paused bodies cost nothing in the solver loops. That goes for a body that is awake when the
+        /// pause starts and for one that wakes during it. The body stays awake with its velocity; IgnorePaused bodies
+        /// are never parked. The name predates parking. Never done on a client, which isn't told by an event when a
+        /// game state unpauses an entity.
         /// </summary>
         public static readonly CVarDef<bool> PhysicsSleepPausedBodies =
             CVarDef.Create("physics.sleep_paused_bodies", true, CVar.ARCHIVE | CVar.SERVERONLY);
