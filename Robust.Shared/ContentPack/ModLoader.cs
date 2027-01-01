@@ -171,7 +171,7 @@ namespace Robust.Shared.ContentPack
                     // If possible, load from disk path instead.
                     // This probably improves performance or something and makes debugging etc more reliable.
                     // Not when sandboxing, the file could have changed since it was checked.
-                    if ((!_sandboxingEnabled || !_useLoadContext) && _res.TryGetDiskFilePath(path, out var diskPath))
+                    if (!_sandboxingEnabled && _res.TryGetDiskFilePath(path, out var diskPath)) // Lupine: held files cover the sandbox without a load context
                     {
                         LoadGameAssembly(diskPath, skipVerify: true);
                     }
@@ -267,7 +267,7 @@ namespace Robust.Shared.ContentPack
 
         public void LoadGameAssembly(string diskPath, bool skipVerify = false)
         {
-            if (!skipVerify && _sandboxingEnabled && _useLoadContext)
+            if (!skipVerify && _sandboxingEnabled) // Lupine: checked without a load context too
             {
                 // Make sure to load the same data that gets checked.
                 // Lupine: kept open for the case without a load context.

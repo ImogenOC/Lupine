@@ -812,8 +812,9 @@ namespace Robust.Shared
             CVarDef.Create("transfer.stream_limit", 10, CVar.SERVERONLY);
 
         /// <summary>
-        /// Seconds a joining client has to reach the websocket transfer channel before the server switches it to the game
-        /// connection. A stock client follows the switch. 0 waits forever, as upstream does.
+        /// Seconds a joining client has to reach the websocket transfer channel before the server disconnects it. Its next
+        /// join gets the game connection, if <see cref="TransferHttpFallbackRemember"/> is on. 0 waits forever, as upstream
+        /// does.
         /// </summary>
         public static readonly CVarDef<float> TransferHttpFallbackSeconds =
             CVarDef.Create("transfer.http_fallback_seconds", 8f, CVar.SERVERONLY);

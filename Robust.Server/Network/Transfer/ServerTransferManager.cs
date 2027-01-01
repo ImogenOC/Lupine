@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
 using Robust.Server.ServerStatus;
@@ -263,8 +264,8 @@ internal sealed class ServerTransferManager : BaseTransferManager, ITransferMana
 
         var connected = socket.ServerInit();
 
-        // Wolfgate: fall back to the game connection when the client can't reach the socket. A stock client takes a
-        // second transfer init and switches to it, so this needs nothing from the client. Before, the join hung.
+        // Lupine: a client that can't reach the socket is sent away after a while, and gets the game connection when it
+        // joins again. It can't be switched during the join: since 299.2.5 it leaves when it gets a second transfer init.
         var timeout = _cfg.GetCVar(CVars.TransferHttpFallbackSeconds);
         if (timeout <= 0)
         {
@@ -284,15 +285,19 @@ internal sealed class ServerTransferManager : BaseTransferManager, ITransferMana
         if (!_onlinePlayers.TryGetValue(channel.UserId, out var current) || current != datum)
             throw new TaskCanceledException();
 
-        Sawmill.Warning($"{channel}: transfer socket not reached in {timeout} s, falling back to the game connection");
+        Sawmill.Warning($"{channel}: transfer socket not reached in {timeout} s, the next join gets the game connection");
         MarkHttpFailed(channel);
-        socket.Dispose();
-
-        var fallback = NewLidgren(channel);
-        datum.Impl = fallback;
         datum.Mode = TransferChannelMode.WebSocketFailed;
-        await fallback.ServerInit();
+        channel.Disconnect(SocketNotReached);
+        throw new TaskCanceledException();
     }
+
+    /// <summary>Lupine: what a client that can't reach the socket is told.</summary>
+    internal const string SocketNotReached =
+        "Your game could not reach the server's fast file channel. Please join again, it will use the normal connection.";
+
+    /// <summary>Lupine: why an official client leaves when its socket fails: once connected, and while connecting (since 299.2.5).</summary>
+    private static readonly string[] SocketFailures = ["Error in transfer socket", "Failed to connect transfer channel"];
 
     private TransferImplLidgren NewLidgren(INetChannel channel)
     {
@@ -368,7 +373,7 @@ internal sealed class ServerTransferManager : BaseTransferManager, ITransferMana
         // Wolfgate: a stock client whose socket errors disconnects itself with this reason; next time it gets the game
         // connection instead of another kick.
         if (player.Mode == TransferChannelMode.WebSocket
-            && e.Reason.Contains("transfer socket", StringComparison.OrdinalIgnoreCase))
+            && SocketFailures.Any(reason => e.Reason.Contains(reason, StringComparison.OrdinalIgnoreCase)))
         {
             MarkHttpFailed(e.Channel);
         }

@@ -23,8 +23,8 @@ using Robust.Shared.Network.Transfer;
 namespace Robust.UnitTesting.Server.Network;
 
 /// <summary>
-/// Wolfgate: a client that never reaches the websocket transfer channel is switched to the game connection with a
-/// second transfer init, which a stock client follows; it is remembered and gets the game connection at once next time.
+/// Lupine: a client that never reaches the websocket transfer channel is sent away, remembered, and gets the game
+/// connection at once next time.
 /// </summary>
 [TestFixture, NonParallelizable]
 [TestOf(typeof(ServerTransferManager))]
@@ -120,21 +120,17 @@ public sealed class TransferFallbackTest
         Assert.That(Inits()[0].HttpInfo, Is.Not.Null, "the first init should offer the websocket");
         Assert.That(_manager.GetMode(user), Is.EqualTo(TransferChannelMode.WebSocket));
 
-        // Nothing connects the socket; past the timeout a second init without it goes out.
-        await Task.Delay(TimeSpan.FromSeconds(FallbackSeconds * 4));
-        Assert.That(Inits(), Has.Count.EqualTo(2), "no fallback init after the timeout");
-        Assert.That(Inits()[1].HttpInfo, Is.Null, "the fallback init must not offer the websocket");
-        Assert.That(_manager.GetMode(user), Is.EqualTo(TransferChannelMode.WebSocketFailed));
-        Assert.That(handshake.IsCompleted, Is.False, "the handshake waits for the client's ack of the fallback");
+        // Nothing connects the socket; past the timeout the client is told to join again. A second init would only make
+        // an official client leave with a reason that says nothing.
+        Assert.ThrowsAsync<TaskCanceledException>(async () => await handshake.WaitAsync(TimeSpan.FromSeconds(5)));
+        channel.Verify(c => c.Disconnect(ServerTransferManager.SocketNotReached), Times.Once);
+        Assert.That(Inits(), Has.Count.EqualTo(1), "a client may only get one init in a connection");
 
-        Ack(channel.Object);
-        await handshake.WaitAsync(TimeSpan.FromSeconds(5));
-
-        // The player leaves and joins again: straight to the game connection, no websocket offered.
-        _net.Raise(n => n.Disconnect += null, new NetDisconnectedArgs(channel.Object, "Disconnected: quit"));
+        // The player joins again: straight to the game connection, no websocket offered.
+        _net.Raise(n => n.Disconnect += null, new NetDisconnectedArgs(channel.Object, ServerTransferManager.SocketNotReached));
         var second = _manager.ServerHandshake(channel.Object);
-        Assert.That(Inits(), Has.Count.EqualTo(3));
-        Assert.That(Inits()[2].HttpInfo, Is.Null, "a remembered player was offered the websocket again");
+        Assert.That(Inits(), Has.Count.EqualTo(2));
+        Assert.That(Inits()[1].HttpInfo, Is.Null, "a remembered player was offered the websocket again");
         Assert.That(_manager.GetMode(user), Is.EqualTo(TransferChannelMode.WebSocketFailed));
 
         Ack(channel.Object);
@@ -142,7 +138,9 @@ public sealed class TransferFallbackTest
     }
 
     [Test]
-    public async Task TransferSocketKickIsRemembered()
+    [TestCase("Error in transfer socket")]
+    [TestCase("Failed to connect transfer channel")]
+    public async Task TransferSocketKickIsRemembered(string reason)
     {
         Setup(http: true, remember: true);
         var user = new NetUserId(Guid.NewGuid());
@@ -152,7 +150,7 @@ public sealed class TransferFallbackTest
         Assert.That(_manager.GetMode(user), Is.EqualTo(TransferChannelMode.WebSocket));
 
         // A stock client whose socket errors disconnects itself with this reason.
-        _net.Raise(n => n.Disconnect += null, new NetDisconnectedArgs(channel.Object, "Error in transfer socket"));
+        _net.Raise(n => n.Disconnect += null, new NetDisconnectedArgs(channel.Object, reason));
 
         var next = _manager.ServerHandshake(channel.Object);
         Assert.That(Inits().Last().HttpInfo, Is.Null, "a player kicked by its socket was offered it again");
@@ -225,11 +223,9 @@ public sealed class TransferFallbackTest
         var channel = NewChannel(user);
 
         var handshake = _manager.ServerHandshake(channel.Object);
-        await Task.Delay(TimeSpan.FromSeconds(FallbackSeconds * 4));
-        Ack(channel.Object);
-        await handshake.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.ThrowsAsync<TaskCanceledException>(async () => await handshake.WaitAsync(TimeSpan.FromSeconds(5)));
 
-        _net.Raise(n => n.Disconnect += null, new NetDisconnectedArgs(channel.Object, "Disconnected: quit"));
+        _net.Raise(n => n.Disconnect += null, new NetDisconnectedArgs(channel.Object, ServerTransferManager.SocketNotReached));
         _ = _manager.ServerHandshake(channel.Object);
         Assert.That(Inits().Last().HttpInfo, Is.Not.Null, "with remembering off the websocket should be offered again");
     }

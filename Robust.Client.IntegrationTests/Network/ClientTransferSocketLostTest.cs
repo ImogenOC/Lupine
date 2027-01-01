@@ -43,6 +43,7 @@ internal sealed class ClientTransferSocketLostTest
         _channel = new Mock<INetChannel>();
         _channel.SetupGet(c => c.IsConnected).Returns(true);
         _channel.SetupGet(c => c.UserId).Returns(new NetUserId(Guid.NewGuid()));
+        _channel.SetupGet(c => c.RemoteEndPoint).Returns(new IPEndPoint(IPAddress.Loopback, 1212));
 
         _net = new Mock<IClientNetManager>();
         _net.SetupGet(n => n.ServerChannel).Returns(_channel.Object);
@@ -61,7 +62,7 @@ internal sealed class ClientTransferSocketLostTest
         _manager.Initialize();
         _manager.ClientHandshakeComplete += () => _handshakes++;
 
-        Init(($"ws://127.0.0.1:{ClosedPort()}/", new byte[32]));
+        Init(($"ws://127.0.0.1:{ClosedPort()}/rt_transfer_init", new byte[32]));
     }
 
     [TearDown]
