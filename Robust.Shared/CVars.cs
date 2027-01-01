@@ -619,6 +619,24 @@ namespace Robust.Shared
             CVarDef.Create("net.input_redundant", true, CVar.ARCHIVE | CVar.CLIENTONLY);
 
         /// <summary>
+        /// How many ticks ahead of the server's current tick an entity network message from a client may be scheduled.
+        /// </summary>
+        /// <remarks>
+        /// Messages stamped further ahead than this are moved back to the limit.
+        /// </remarks>
+        public static readonly CVarDef<int> NetEntityMsgMaxTickLead =
+            CVarDef.Create("net.entity_msg_max_tick_lead", 100, CVar.SERVERONLY);
+
+        /// <summary>
+        /// Maximum amount of entity network messages from a single client that may be queued at once.
+        /// </summary>
+        /// <remarks>
+        /// Clients are disconnected if they exceed this limit.
+        /// </remarks>
+        public static readonly CVarDef<int> NetEntityMsgMaxQueuedPerClient =
+            CVarDef.Create("net.entity_msg_max_queued_per_client", 512, CVar.SERVERONLY);
+
+        /// <summary>
         /// Ticks per second on the server.
         /// This influences both how frequently game code processes, and how frequently updates are sent to clients.
         /// </summary>
@@ -794,8 +812,9 @@ namespace Robust.Shared
             CVarDef.Create("transfer.stream_limit", 10, CVar.SERVERONLY);
 
         /// <summary>
-        /// Seconds a joining client has to reach the websocket transfer channel before the server switches it to the game
-        /// connection. A stock client follows the switch. 0 waits forever, as upstream does.
+        /// Seconds a joining client has to reach the websocket transfer channel before the server disconnects it. Its next
+        /// join gets the game connection, if <see cref="TransferHttpFallbackRemember"/> is on. 0 waits forever, as upstream
+        /// does.
         /// </summary>
         public static readonly CVarDef<float> TransferHttpFallbackSeconds =
             CVarDef.Create("transfer.http_fallback_seconds", 8f, CVar.SERVERONLY);
