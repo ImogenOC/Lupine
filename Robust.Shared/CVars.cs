@@ -881,6 +881,13 @@ namespace Robust.Shared
         public static readonly CVarDef<bool> SysPreciseSleep =
             CVarDef.Create("sys.precise_sleep", true);
 
+        /// <summary>
+        /// Lupine: a system that content gave an interval updates once in that many ticks, with the time of all of them.
+        /// Off, every system updates every tick.
+        /// </summary>
+        public static readonly CVarDef<bool> SysSystemSchedule =
+            CVarDef.Create("sys.system_schedule", false, CVar.ARCHIVE | CVar.SERVERONLY);
+
         /*
          * METRICS
          */
