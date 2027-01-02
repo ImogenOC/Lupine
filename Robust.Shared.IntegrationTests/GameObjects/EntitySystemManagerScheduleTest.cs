@@ -71,7 +71,6 @@ internal sealed class EntitySystemManagerScheduleTest
     public void ChangesLoseNoTimeAndKeepTheOrder()
     {
         Start(All);
-        var order = _systems.TickUpdateOrder.ToArray();
         var random = new Random(1);
         for (var i = 0; i < 500; i++)
         {
@@ -84,6 +83,31 @@ internal sealed class EntitySystemManagerScheduleTest
             Run(1);
         }
 
+        ExpectAllTimeInOrder();
+    }
+
+    [Test]
+    public void ChangesDuringATickLoseNoTimeEither()
+    {
+        Start(All);
+        var random = new Random(1);
+        _journal.OnUpdate = () =>
+        {
+            if (random.Next(12) == 0)
+                _systems.SetInterval(Listed[random.Next(Listed.Length)], random.Next(1, 9));
+
+            if (random.Next(40) == 0)
+                _systems.ScheduleEnabled = !_systems.ScheduleEnabled;
+        };
+        Run(500);
+        _journal.OnUpdate = null;
+
+        ExpectAllTimeInOrder();
+    }
+
+    /// <summary>Ends 500 ticks with one without the schedule, then checks when everything updated and with how much time.</summary>
+    private void ExpectAllTimeInOrder()
+    {
         // Off, whatever a system is still owed comes with the next tick.
         _systems.ScheduleEnabled = false;
         Run(1);
@@ -101,6 +125,9 @@ internal sealed class EntitySystemManagerScheduleTest
             Assert.That(last, Is.EqualTo(501), system.Name);
         }
 
+        Assert.That(_journal.Updates.Count(update => update.Time > Tick), Is.GreaterThan(100), "hardly any system waited");
+
+        var order = _systems.TickUpdateOrder.ToArray();
         foreach (var tick in _journal.Updates.GroupBy(update => update.Tick))
         {
             Assert.That(tick.Select(update => Array.IndexOf(order, update.System)), Is.Ordered);
@@ -220,6 +247,9 @@ internal sealed class EntitySystemManagerScheduleTest
     {
         public int Tick;
         public readonly List<(int Tick, Type System, float Time)> Updates = new();
+
+        /// <summary>Runs inside every update.</summary>
+        public Action? OnUpdate;
     }
 
     [Reflect(false)]
@@ -232,8 +262,13 @@ internal sealed class EntitySystemManagerScheduleTest
         public bool UpdatesOutsidePrediction => true;
         public virtual void Initialize() { }
         public void Shutdown() { }
-        public void Update(float frameTime) => Journal.Updates.Add((Journal.Tick, GetType(), frameTime));
         public void FrameUpdate(float frameTime) { }
+
+        public void Update(float frameTime)
+        {
+            Journal.Updates.Add((Journal.Tick, GetType(), frameTime));
+            Journal.OnUpdate?.Invoke();
+        }
     }
 
     [Reflect(false)]

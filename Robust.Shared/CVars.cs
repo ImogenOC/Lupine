@@ -314,8 +314,8 @@ namespace Robust.Shared
         /// Lupine: per-session PVS metrics (robust_pvs_session_*, robust_pvs_ack_*): thread time by phase on whichever
         /// thread runs it, async jobs included, entity counts, and how far each state's base tick trails. Costs two
         /// clock reads per session per phase. Also what the slowest session of each tick held
-        /// (robust_pvs_slowest_session_*) and, on one tick in 64, how much of each view changed since the tick before
-        /// (robust_pvs_chunk_view*).
+        /// (robust_pvs_slowest_session_*, with net.pvs_claim_serialize) and, on one tick in 61, how much of each view
+        /// changed since the tick before (robust_pvs_chunk_view*).
         /// </summary>
         public static readonly CVarDef<bool> NetPvsSessionMetrics =
             CVarDef.Create("net.pvs_session_metrics", true, CVar.ARCHIVE | CVar.SERVERONLY);
@@ -944,9 +944,10 @@ namespace Robust.Shared
         /// <summary>
         /// Lupine: with metrics on, one tick in this many also measures how many bytes each entity system, each part of
         /// the tick and each phase of the PVS work allocates. 0 turns it off; the other ticks cost nothing extra.
+        /// Keep it odd: an even number counts a system that updates every 2nd, 4th or 8th tick too often or never.
         /// </summary>
         public static readonly CVarDef<int> MetricsAllocationSampleInterval =
-            CVarDef.Create("metrics.allocation_sample_interval", 32, CVar.ARCHIVE | CVar.SERVERONLY);
+            CVarDef.Create("metrics.allocation_sample_interval", 31, CVar.ARCHIVE | CVar.SERVERONLY);
 
         /// <summary>
         /// Enable detailed runtime metrics. Empty to disable.

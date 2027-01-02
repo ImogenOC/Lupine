@@ -29,7 +29,8 @@ public sealed partial class TickScheduleSystem : EntitySystem
 
     /// <summary>
     /// Has a system update once every <paramref name="ticks"/> ticks, or every tick for 1. May be called while systems
-    /// initialize, and again at any time: no time is lost.
+    /// initialize, and again at any time: no time is lost. Not for a system that picks its ticks by the current tick's
+    /// number, since it may never update on one of them.
     /// </summary>
     /// <param name="system">The exact type of the system, not one it derives from.</param>
     /// <param name="ticks">At least 1.</param>

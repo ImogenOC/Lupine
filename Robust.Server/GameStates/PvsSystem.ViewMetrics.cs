@@ -13,14 +13,18 @@ namespace Robust.Server.GameStates;
 //   chunk a session has in view is set against its view of the tick before. "kept" chunks were in view with the same
 //   entities, "rebuilt" ones had an entity added or removed, and "entered" ones weren't in view or showed fewer or more
 //   entities at their distance. Entities on kept chunks are "changed" if they were modified since the state's base tick.
-//   The others are "unchanged": their state is looked for every tick and there is none.
-// - robust_pvs_slowest_session_*: what the slowest state of each tick held, and its time by phase. Divided by
-//   robust_pvs_slowest_session_seconds_count they compare with the average state of robust_pvs_session_*. One that takes
-//   much longer with as much in view was waiting, not working.
+//   The others are "unchanged". A few of those still have a state, which is sent again until the client confirms it.
+// - robust_pvs_slowest_session_*: what the slowest state of each tick held, and its time by phase, recorded only with
+//   net.pvs_claim_serialize. While people are connected, they can be divided by robust_pvs_slowest_session_seconds_count
+//   to compare them with the average state of robust_pvs_session_*. One that takes much longer with as much in view was
+//   waiting, not working.
 internal sealed partial class PvsSystem
 {
-    /// <summary>One tick in this many is set against the tick before it.</summary>
-    internal const uint ViewSampleInterval = 64;
+    /// <summary>
+    /// One tick in this many is set against the tick before it. Odd for the same reason as
+    /// metrics.allocation_sample_interval.
+    /// </summary>
+    internal const uint ViewSampleInterval = 61;
 
     private static readonly Counter ChunkViews = Metrics.CreateCounter(
         "robust_pvs_chunk_views_total",

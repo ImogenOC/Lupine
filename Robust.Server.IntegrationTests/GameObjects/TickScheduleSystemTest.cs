@@ -71,6 +71,60 @@ public sealed partial class TickScheduleSystemTest : RobustIntegrationTest
         }
     }
 
+    /// <summary>
+    /// The ticks whose allocations are counted fall on all turns alike, so that no system is counted every time or never.
+    /// </summary>
+    [Test]
+    public async Task AllocationsAreCountedOnAllTurns()
+    {
+        var options = new ServerIntegrationOptions();
+        options.BeforeStart += () =>
+        {
+            var systems = IoCManager.Resolve<IEntitySystemManager>();
+            systems.LoadExtraSystemType<FirstAllocatingTestSystem>();
+            systems.LoadExtraSystemType<SecondAllocatingTestSystem>();
+        };
+        var server = StartServer(options);
+        await server.WaitIdleAsync();
+
+        var schedule = server.System<TickScheduleSystem>();
+        var config = server.ResolveDependency<IConfigurationManager>();
+        var countedEvery = config.GetCVar(CVars.MetricsAllocationSampleInterval);
+        await server.WaitPost(() =>
+        {
+            // Set directly: the cvar would also open the metrics endpoint.
+            ((EntitySystemManager) server.ResolveDependency<IEntitySystemManager>()).MetricsEnabled = true;
+            config.SetCVar(CVars.SysSystemSchedule, true);
+        });
+
+        foreach (var interval in new[] { 2, 4, 8 })
+        {
+            await server.WaitPost(() =>
+            {
+                schedule.SetInterval(typeof(FirstAllocatingTestSystem), interval);
+                schedule.SetInterval(typeof(SecondAllocatingTestSystem), interval);
+            });
+
+            // Right after the change both update out of turn.
+            await server.WaitRunTicks(1);
+            var before = Counted();
+
+            // Eight ticks are counted, as many on each of the turns.
+            await server.WaitRunTicks(8 * countedEvery);
+            var after = Counted();
+            Assert.That(after.First - before.First, Is.EqualTo(Expected(interval)).Within(1024), $"first, {interval}");
+            Assert.That(after.Second - before.Second, Is.EqualTo(Expected(interval)).Within(1024), $"second, {interval}");
+        }
+
+        return;
+
+        static double Expected(int interval) => 8 / interval * AllocatingTestSystem.Size;
+
+        static (double First, double Second) Counted() => (
+            EntitySystemManager.SystemBytesAllocated(nameof(FirstAllocatingTestSystem)),
+            EntitySystemManager.SystemBytesAllocated(nameof(SecondAllocatingTestSystem)));
+    }
+
     [Reflect(false)]
     public sealed class CountingTestSystem : EntitySystem
     {
@@ -95,6 +149,24 @@ public sealed partial class TickScheduleSystemTest : RobustIntegrationTest
             Time = 0f;
         }
     }
+
+    [Reflect(false)]
+    public abstract class AllocatingTestSystem : EntitySystem
+    {
+        public const int Size = 50_000;
+        public byte[]? Last;
+
+        public override void Update(float frameTime)
+        {
+            Last = new byte[Size];
+        }
+    }
+
+    [Reflect(false)]
+    public sealed class FirstAllocatingTestSystem : AllocatingTestSystem;
+
+    [Reflect(false)]
+    public sealed class SecondAllocatingTestSystem : AllocatingTestSystem;
 
     /// <summary>Sets the interval as content does, while the systems initialize.</summary>
     [Reflect(false)]
